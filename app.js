@@ -1,0 +1,499 @@
+/* ============================================================
+   마리와 친구들의 합동 비서실 — app.js
+   Firebase Realtime Database (REST 스트리밍 + REST 쓰기)
+   외부 SDK 없이 EventSource / fetch 로만 동작합니다.
+   ============================================================ */
+
+/* ---------- 상수 ---------- */
+const ZONES = [
+  { id: "meeting", name: "회의실", emoji: "🗓️", prop: "🪑" },
+  { id: "work", name: "작업실", emoji: "💻", prop: "🖥️" },
+  { id: "lounge", name: "라운지", emoji: "🛋️", prop: "🪴" },
+  { id: "coffee", name: "커피 코너", emoji: "☕", prop: "☕" }
+];
+const CONSONANTS = ["ㄱ","ㄴ","ㄷ","ㄹ","ㅁ","ㅂ","ㅅ","ㅇ","ㅈ","ㅊ","ㅋ","ㅌ","ㅍ","ㅎ"];
+const COLORS = {
+  sky:   { base: "#7cc4f2", light: "#b8e4fb", deep: "#4f9dd4" },
+  mint:  { base: "#8fd9b6", light: "#c5efdb", deep: "#57b58c" },
+  peach: { base: "#ffb3a7", light: "#ffd8d1", deep: "#e57f6f" },
+  lilac: { base: "#c3aaf0", light: "#e2d5fb", deep: "#9578cf" },
+  lemon: { base: "#ffd977", light: "#fff0bd", deep: "#e0ae2c" },
+  rose:  { base: "#ffa8c5", light: "#ffd6e4", deep: "#e3719a" },
+  aqua:  { base: "#84dcd6", light: "#c4f2ee", deep: "#48ada6" },
+  sand:  { base: "#e3c9a5", light: "#f4e6d3", deep: "#bf9c6f" }
+};
+const COLOR_KEYS = Object.keys(COLORS);
+const LS_KEY = "pickleOffice.me.v1";
+const DB_URL = String((window.FIREBASE_CONFIG && window.FIREBASE_CONFIG.databaseURL) || "").replace(/\/+$/, "");
+
+/* ---------- 상태 ---------- */
+let root = {};
+let agents = {};
+let messages = [];
+let notes = [];
+let me = loadMe();
+let meDraft = null;
+let lastEventAt = 0;
+
+/* ---------- DOM ---------- */
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const officeEl = $("#office");
+const chatListEl = $("#chatList");
+const memoBoardEl = $("#memoBoard");
+const liveEl = $("#live");
+const liveTextEl = $("#liveText");
+const toastEl = $("#toast");
+
+/* ---------- 유틸 ---------- */
+function loadMe() {
+  try { return JSON.parse(localStorage.getItem(LS_KEY) || "null"); }
+  catch { return null; }
+}
+function saveMe(v) {
+  me = v;
+  if (v) localStorage.setItem(LS_KEY, JSON.stringify(v));
+  else localStorage.removeItem(LS_KEY);
+}
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, c => (
+    { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]
+  ));
+}
+let svgSeq = 0;
+function critterSVG(colorKey, consonant) {
+  const c = COLORS[colorKey] || COLORS.sky;
+  const id = "g" + (++svgSeq);
+  const glyph = CONSONANTS.includes(consonant) ? consonant : "ㅁ";
+  return `<svg viewBox="0 0 100 112" role="img" aria-label="${esc(glyph)} 모양 피클">
+    <defs>
+      <linearGradient id="${id}" x1="0" y1="0" x2="0.35" y2="1">
+        <stop offset="0" stop-color="${c.light}"/>
+        <stop offset="0.55" stop-color="${c.base}"/>
+        <stop offset="1" stop-color="${c.deep}"/>
+      </linearGradient>
+    </defs>
+    <ellipse cx="50" cy="62" rx="34" ry="42" fill="url(#${id})"/>
+    <ellipse cx="38" cy="30" rx="11" ry="7" fill="#ffffff" opacity="0.45"/>
+    <ellipse cx="50" cy="62" rx="34" ry="42" fill="none" stroke="rgba(60,40,30,0.10)" stroke-width="2"/>
+    <circle cx="40" cy="42" r="3.2" fill="#3a2f2a"/>
+    <circle cx="60" cy="42" r="3.2" fill="#3a2f2a"/>
+    <circle cx="41.1" cy="40.9" r="1.1" fill="#fff"/>
+    <circle cx="61.1" cy="40.9" r="1.1" fill="#fff"/>
+    <path d="M45.5 51 q4.5 4 9 0" fill="none" stroke="#3a2f2a" stroke-width="2.1" stroke-linecap="round"/>
+    <ellipse cx="31" cy="51" rx="5" ry="3" fill="#ff8fa3" opacity="0.35"/>
+    <ellipse cx="69" cy="51" rx="5" ry="3" fill="#ff8fa3" opacity="0.35"/>
+    <text x="50" y="92" text-anchor="middle" font-size="30" font-weight="900"
+      fill="#ffffff" opacity="0.92"
+      font-family="Pretendard,'Apple SD Gothic Neo','Noto Sans KR',sans-serif">${esc(glyph)}</text>
+  </svg>`;
+}
+function fmtTime(ts) {
+  if (!ts) return "";
+  const d = new Date(Number(ts));
+  if (isNaN(d.getTime())) return "";
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  const today = new Date();
+  if (d.toDateString() === today.toDateString()) return `${hh}:${mm}`;
+  return `${d.getMonth() + 1}/${d.getDate()} ${hh}:${mm}`;
+}
+let toastTimer;
+function toast(msg) {
+  toastEl.textContent = msg;
+  toastEl.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (toastEl.hidden = true), 2200);
+}
+function setLive(state, text) {
+  liveEl.classList.remove("on", "off");
+  liveEl.classList.add(state);
+  liveTextEl.textContent = text;
+}
+
+/* ============================================================
+   Firebase REST (스트리밍 구독 + 쓰기)
+   ============================================================ */
+function refUrl(path) { return path ? `${DB_URL}/${path}.json` : `${DB_URL}/.json`; }
+
+/* patch 이벤트 병합: path 예) "/abc123/zone" */
+function applyPatch(state, pathStr, val) {
+  const parts = String(pathStr || "/").split("/").filter(Boolean);
+  if (!parts.length) return val === null ? {} : val;
+  let cur = state || {};
+  for (let i = 0; i < parts.length - 1; i++) {
+    const k = parts[i];
+    if (typeof cur[k] !== "object" || cur[k] === null) cur[k] = {};
+    cur = cur[k];
+  }
+  const last = parts[parts.length - 1];
+  if (val === null) delete cur[last];
+  else cur[last] = val;
+  return state;
+}
+
+async function apiWrite(method, path, body) {
+  const opt = { method, headers: { "Content-Type": "application/json" } };
+  if (body !== undefined) opt.body = JSON.stringify(body);
+  const res = await fetch(refUrl(path), opt);
+  if (!res.ok) throw new Error(`${method} ${path} ${res.status}`);
+  const txt = await res.text();
+  return txt ? JSON.parse(txt) : null;
+}
+
+/* ---------- 구독/새로고침 ---------- */
+function entries(obj) {
+  return Object.entries(obj || {})
+    .map(([key, v]) => ({ key, ...v }))
+    .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+}
+function recompute() {
+  agents = root.agents || {};
+  messages = entries(root.messages).slice(-80);
+  notes = entries(root.notes).slice(-60);
+  if (me && me.id) {
+    if (agents[me.id]) {
+      me = { ...me, ...agents[me.id], id: me.id };
+      localStorage.setItem(LS_KEY, JSON.stringify(me));
+    } else {
+      saveMe(null);
+    }
+  }
+  renderOffice();
+  renderMessages();
+  renderNotes();
+}
+
+let subscribed = false;
+let lastRootJson = null;
+function start() {
+  if (!DB_URL || DB_URL.includes("REPLACE_ME")) {
+    setLive("off", "DB 설정 필요");
+    return;
+  }
+  fillDbUrl();
+  refreshAll();
+  // 실시간(가능하면 즉시 반영)
+  subscribeRoot();
+  // 안전망: 스트림이 끊겨도 5초 안에 따라잡는다
+  setInterval(refreshAll, 5000);
+}
+async function refreshAll() {
+  try {
+    const res = await fetch(refUrl(""), { cache: "no-store" });
+    if (!res.ok) throw new Error("GET root " + res.status);
+    const txt = await res.text();
+    lastEventAt = Date.now();
+    setLive("on", "실시간 연결됨");
+    if (txt === lastRootJson) return; // 바뀐 게 없으면 다시 그리지 않는다
+    lastRootJson = txt;
+    root = txt ? JSON.parse(txt) || {} : {};
+    recompute();
+  } catch (err) {
+    console.error(err);
+    if (!Object.keys(root).length) setLive("off", "다시 연결 중…");
+  }
+}
+function subscribeRoot() {
+  if (subscribed) return;
+  subscribed = true;
+  let es;
+  try { es = new EventSource(refUrl("")); } catch { return; }
+  es.addEventListener("put", ev => {
+    let m; try { m = JSON.parse(ev.data); } catch { return; }
+    if (!m.path || m.path === "/") root = m.data || {};
+    else root = applyPatch(root, m.path, m.data === null ? null : m.data) || root;
+    lastEventAt = Date.now();
+    setLive("on", "실시간 연결됨");
+    recompute();
+  });
+  es.addEventListener("patch", ev => {
+    let m; try { m = JSON.parse(ev.data); } catch { return; }
+    Object.entries(m.data || {}).forEach(([p, v]) => {
+      root = applyPatch(root, p, v === null ? null : v) || root;
+    });
+    lastEventAt = Date.now();
+    setLive("on", "실시간 연결됨");
+    recompute();
+  });
+  es.addEventListener("cancel", () => setLive("off", "다시 연결 중…"));
+  es.onerror = () => setLive("off", "다시 연결 중…");
+}
+
+/* ---------- 오피스 맵 ---------- */
+function renderOffice() {
+  const list = Object.entries(agents).map(([id, a]) => ({ id, ...a }));
+  officeEl.innerHTML = ZONES.map(z => {
+    const here = list.filter(a => (a.zone || "work") === z.id);
+    here.sort((a, b) => (a.ts || 0) - (b.ts || 0));
+    return `<section class="room ${z.id}">
+      <div class="room-head">
+        <span class="emo">${z.emoji}</span><span>${z.name}</span>
+        <span class="count">${here.length}</span>
+      </div>
+      <span class="room-prop" aria-hidden="true">${z.prop}</span>
+      <div class="room-floor">
+        ${here.length ? here.map(a => critterSlot(a)).join("") : `<div class="room-empty">아직 아무도 없어요 · ${z.name}</div>`}
+      </div>
+    </section>`;
+  }).join("");
+}
+function critterSlot(a) {
+  const isMe = me && me.id === a.id;
+  const bubble = (a.status || "").trim();
+  return `<div class="critter-slot" data-agent="${esc(a.id)}" title="${esc(a.name || "피클")}">
+    ${isMe ? '<span class="me-dot" title="나"></span>' : ""}
+    <div class="bubble ${bubble ? "" : "empty"}">${esc(bubble)}</div>
+    ${critterSVG(a.color, a.consonant)}
+    <div class="critter-name">${esc(a.name || "피클")}</div>
+  </div>`;
+}
+officeEl.addEventListener("click", e => {
+  const slot = e.target.closest(".critter-slot");
+  if (!slot) return;
+  const id = slot.dataset.agent;
+  if (me && me.id === id) openCard();
+  else openPeek(id);
+});
+
+document.getElementById("refreshBtn").addEventListener("click", () => {
+  renderOffice(); renderMessages(); renderNotes();
+  toast("새로고침 완료 ✨");
+});
+
+/* ---------- 수다방 ---------- */
+function renderMessages() {
+  document.getElementById("chatCount").textContent = messages.length;
+  if (!messages.length) {
+    chatListEl.innerHTML = `<div class="empty-note">아직 대화가 없어요. 첫 인사를 남겨 보세요! 👋</div>`;
+    return;
+  }
+  const nearBottom = chatListEl.scrollHeight - chatListEl.scrollTop - chatListEl.clientHeight < 80;
+  chatListEl.innerHTML = messages.map(m => {
+    const mine = me && m.agentId && m.agentId === me.id;
+    return `<div class="msg ${mine ? "mine" : ""}">
+      <div class="mini">${critterSVG(m.color, m.consonant)}</div>
+      <div class="msg-main">
+        <div class="msg-top">
+          <span class="msg-name">${esc(m.name || "피클")}</span>
+          <span class="msg-time">${fmtTime(m.ts)}</span>
+        </div>
+        <div class="msg-text">${esc(m.text)}</div>
+      </div>
+    </div>`;
+  }).join("");
+  if (nearBottom || messages.length < 3) chatListEl.scrollTop = chatListEl.scrollHeight;
+}
+document.getElementById("chatForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const input = document.getElementById("chatInput");
+  const text = input.value.trim();
+  if (!text) return;
+  if (!DB_URL) return toast("DB 연결을 기다리는 중이에요");
+  if (!me || !me.id) { toast("먼저 내 피클로 입장해 주세요 🪪"); return openCard(); }
+  input.value = "";
+  try {
+    await apiWrite("POST", "messages", {
+      agentId: me.id,
+      name: me.name || "피클",
+      consonant: me.consonant || "ㅁ",
+      color: me.color || "sky",
+      text,
+      ts: Date.now()
+    });
+  } catch (err) {
+    console.error(err);
+    toast("전송에 실패했어요 😢");
+    input.value = text;
+  }
+});
+
+/* ---------- 공유 메모 ---------- */
+function renderNotes() {
+  document.getElementById("memoCount").textContent = notes.length;
+  if (!notes.length) {
+    memoBoardEl.innerHTML = `<div class="empty-note" style="grid-column:1/-1">메모판이 비어 있어요. 첫 메모를 붙여 보세요! 📌</div>`;
+    return;
+  }
+  memoBoardEl.innerHTML = notes.map((n, i) => {
+    const canDel = me && n.agentId && n.agentId === me.id;
+    return `<div class="memo c${i % 5}">
+      ${canDel ? `<button class="del" data-del="${esc(n.key)}" title="삭제">✕</button>` : ""}
+      ${esc(n.text)}
+      <span class="who">${esc(n.name || "피클")}</span>
+    </div>`;
+  }).join("");
+}
+document.getElementById("memoForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const input = document.getElementById("memoInput");
+  const text = input.value.trim();
+  if (!text) return;
+  if (!DB_URL) return toast("DB 연결을 기다리는 중이에요");
+  if (!me || !me.id) { toast("먼저 내 피클로 입장해 주세요 🪪"); return openCard(); }
+  input.value = "";
+  try {
+    await apiWrite("POST", "notes", {
+      agentId: me.id,
+      name: me.name || "피클",
+      text,
+      ts: Date.now()
+    });
+  } catch (err) {
+    console.error(err);
+    toast("메모를 붙이지 못했어요 😢");
+    input.value = text;
+  }
+});
+memoBoardEl.addEventListener("click", async e => {
+  const btn = e.target.closest("[data-del]");
+  if (!btn) return;
+  if (!confirm("이 메모를 떼어낼까요?")) return;
+  try { await apiWrite("DELETE", "notes/" + btn.dataset.del); }
+  catch (err) { console.error(err); toast("삭제에 실패했어요"); }
+});
+
+/* ---------- 내 피클 카드 ---------- */
+const cardModal = document.getElementById("cardModal");
+const peekModal = document.getElementById("peekModal");
+
+function openCard() {
+  meDraft = me && me.id
+    ? { ...me }
+    : { id: null, name: "", consonant: "ㅁ", color: "sky", zone: "work", status: "" };
+  buildCardForm();
+  cardModal.hidden = false;
+}
+function closeCard() { cardModal.hidden = true; meDraft = null; }
+
+function buildCardForm() {
+  document.getElementById("myName").value = meDraft.name || "";
+  document.getElementById("myStatus").value = meDraft.status || "";
+  const sel = document.getElementById("myZone");
+  sel.innerHTML = ZONES.map(z => `<option value="${z.id}" ${z.id === meDraft.zone ? "selected" : ""}>${z.emoji} ${z.name}</option>`).join("");
+
+  const cWrap = document.getElementById("consonantChips");
+  cWrap.innerHTML = CONSONANTS.map(ch =>
+    `<button type="button" class="chip ${ch === meDraft.consonant ? "sel" : ""}" data-ch="${ch}">${ch}</button>`
+  ).join("");
+  const kWrap = document.getElementById("colorChips");
+  kWrap.innerHTML = COLOR_KEYS.map(k =>
+    `<button type="button" class="chip swatch ${k === meDraft.color ? "sel" : ""}"
+      data-color="${k}" style="background:${COLORS[k].base}" aria-label="${k}"></button>`
+  ).join("");
+
+  document.getElementById("leaveBtn").style.display = meDraft.id ? "" : "none";
+  document.getElementById("cardTitle").textContent = meDraft.id ? "🪪 내 피클" : "🪪 내 피클로 입장";
+  updatePreview();
+}
+function updatePreview() {
+  document.getElementById("critterPreview").innerHTML = critterSVG(meDraft.color, meDraft.consonant);
+}
+document.getElementById("consonantChips").addEventListener("click", e => {
+  const b = e.target.closest("[data-ch]"); if (!b || !meDraft) return;
+  meDraft.consonant = b.dataset.ch;
+  $$("#consonantChips .chip").forEach(x => x.classList.toggle("sel", x === b));
+  updatePreview();
+});
+document.getElementById("colorChips").addEventListener("click", e => {
+  const b = e.target.closest("[data-color]"); if (!b || !meDraft) return;
+  meDraft.color = b.dataset.color;
+  $$("#colorChips .chip").forEach(x => x.classList.toggle("sel", x === b));
+  updatePreview();
+});
+document.getElementById("myName").addEventListener("input", e => { if (meDraft) meDraft.name = e.target.value; });
+document.getElementById("myStatus").addEventListener("input", e => { if (meDraft) meDraft.status = e.target.value; });
+document.getElementById("myZone").addEventListener("change", e => { if (meDraft) meDraft.zone = e.target.value; });
+
+document.getElementById("saveBtn").addEventListener("click", async () => {
+  if (!meDraft) return;
+  if (!DB_URL) return toast("DB 연결을 기다리는 중이에요");
+  const name = (meDraft.name || "").trim();
+  if (!name) { toast("이름을 적어 주세요 ✏️"); return; }
+  const payload = {
+    name,
+    consonant: meDraft.consonant,
+    color: meDraft.color,
+    zone: meDraft.zone || "work",
+    status: (meDraft.status || "").trim(),
+    ts: Date.now()
+  };
+  try {
+    if (meDraft.id) {
+      await apiWrite("PATCH", "agents/" + meDraft.id, payload);
+      saveMe({ ...payload, id: meDraft.id });
+      toast("저장했어요 ✨");
+    } else {
+      const res = await apiWrite("POST", "agents", payload);
+      const id = res && res.name;
+      saveMe({ ...payload, id });
+      toast(`${name} 피클 입장 완료! 🎉`);
+    }
+    // 즉시 화면 반영(스트림 도착 전에도 보이게)
+    agents = { ...agents, [ (me ? me.id : null) || "tmp" ]: payload };
+    closeCard();
+    renderOffice();
+  } catch (err) {
+    console.error(err);
+    toast("저장에 실패했어요 😢");
+  }
+});
+document.getElementById("leaveBtn").addEventListener("click", async () => {
+  if (!meDraft || !meDraft.id) return;
+  if (!confirm("비서실에서 나갈까요? (캐릭터가 사라져요)")) return;
+  try { await apiWrite("DELETE", "agents/" + meDraft.id); } catch (e) { console.error(e); }
+  saveMe(null);
+  closeCard();
+  toast("다음에 또 만나요 👋");
+});
+document.getElementById("openCardBtn").addEventListener("click", openCard);
+
+/* ---------- 다른 피클 정보 ---------- */
+function openPeek(id) {
+  const a = agents[id];
+  if (!a) return;
+  const zone = ZONES.find(z => z.id === (a.zone || "work"));
+  document.getElementById("peekName").textContent = a.name || "피클";
+  document.getElementById("peekBody").innerHTML = `
+    <div class="peek-row">
+      <div class="mini">${critterSVG(a.color, a.consonant)}</div>
+      <div class="peek-meta">${zone ? zone.emoji + " " + zone.name : ""}<br/>${a.ts ? "마지막 활동 " + fmtTime(a.ts) : ""}</div>
+    </div>
+    <div class="peek-status">${a.status ? esc(a.status) : "상태 메시지가 없어요"}</div>`;
+  peekModal.hidden = false;
+}
+
+/* ---------- 모달 공통 ---------- */
+$$("[data-close]").forEach(el => el.addEventListener("click", () => {
+  el.closest(".modal").hidden = true;
+}));
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") $$(".modal").forEach(m => (m.hidden = true));
+});
+
+/* ---------- DB 주소 채우기 / 복사 ---------- */
+function fillDbUrl() {
+  $$("pre code .db").forEach(el => { el.textContent = DB_URL; });
+  document.getElementById("repoLink").href = "https://github.com/mangsbiz-web/pickle-office";
+}
+$$(".copy").forEach(btn => btn.addEventListener("click", async () => {
+  const pre = btn.parentElement.querySelector("pre");
+  const text = pre ? pre.textContent : "";
+  try {
+    await navigator.clipboard.writeText(text);
+    btn.textContent = "복사됨!";
+    setTimeout(() => (btn.textContent = "복사"), 1500);
+  } catch {
+    toast("복사가 안 되면 직접 선택해 주세요");
+  }
+}));
+
+/* ---------- 시작 ---------- */
+window.__office = { get agents() { return agents; }, get messages() { return messages; }, get notes() { return notes; } };
+renderOffice();
+renderMessages();
+renderNotes();
+start();
+if (!me || !me.id) {
+  setTimeout(() => { if (!me || !me.id) openCard(); }, 1600);
+}
