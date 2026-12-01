@@ -355,6 +355,16 @@ main{position:relative;z-index:1;max-width:1180px;margin:0 auto;padding:6px 18px
 .api-foot{font-size:11px;color:#b6adc0;margin:6px 0 0;line-height:1.7}
 .api-foot code{background:#3b3442;border-radius:5px;padding:1px 5px;color:#ffd79b;font-size:10.5px}
 
+/* ---------- 호출칸 안내 ---------- */
+.calls-guide{margin-top:16px}
+.call-who{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+.call-who>div{background:#241f28;border:1px solid #443c4d;border-radius:12px;padding:11px 13px}
+.call-who b{display:block;font-size:11.5px;font-weight:800;color:#ffd79b;margin-bottom:5px}
+.call-who p{margin:0;font-size:11px;color:#c3bacb;line-height:1.65}
+.call-who p b{display:inline;color:#fff;font-weight:700;margin:0}
+.call-who .no b{color:#9fb3c8}
+.calls-guide .api-row{margin-bottom:15px}
+
 /* ---------- footer ---------- */
 .foot{position:relative;z-index:1;text-align:center;padding:10px 18px 40px;font-size:12px;color:var(--ink-soft)}
 .foot p{margin:3px 0}
@@ -439,6 +449,7 @@ main{position:relative;z-index:1;max-width:1180px;margin:0 auto;padding:6px 18px
   .api-card{padding:14px;border-radius:16px}
   .api-row pre{font-size:10.4px;padding:9px 10px}
   .api-row .copy{top:20px;right:6px;padding:4px 8px;font-size:10.5px}
+  .call-who{grid-template-columns:1fr}
   .live{padding:6px 10px;font-size:11.5px}
   .btn{padding:8px 13px;font-size:12.5px}
   .calls{margin-top:22px}

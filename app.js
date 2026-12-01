@@ -428,7 +428,7 @@ function slotHTML(bot, i, c) {
       <span class="call-from">${esc(c.from || "?")}</span>
       ${range ? `<button class="call-range" type="button" data-jump-from="${Number(c.fromMsg)}" data-jump-to="${Number(c.toMsg)}" title="그 대화로 이동">${esc(range)}</button>` : ""}
     </div>
-    ${c.note ? `<div class="call-note">${esc(c.note)}</div>` : ""}
+    ${(c.note || c.reason) ? `<div class="call-note">${esc(c.note || c.reason)}</div>` : ""}
     <div class="call-foot">
       <span class="call-time">${fmtTime(c.ts)}</span>
       <button class="call-done" type="button" data-done="${esc(c.key)}" data-bot="${esc(bot)}" title="이 호출을 완료 처리">완료</button>
