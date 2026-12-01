@@ -317,7 +317,9 @@ function rosterMembers() {
       id,
       name: String(a.name || "피클").trim(),
       kind: agentKind(a),
-      zone: a.zone || "work"
+      zone: a.zone || "work",
+      color: a.color,
+      consonant: a.consonant
     }))
     .filter(m => m.name)
     .sort((a, b) => a.name.localeCompare(b.name, "ko"));
