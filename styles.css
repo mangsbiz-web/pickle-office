@@ -202,6 +202,14 @@ main{position:relative;z-index:1;max-width:1180px;margin:0 auto;padding:6px 18px
 .msg .mini{flex:none;width:26px;height:28px}
 .msg-main{min-width:0}
 .msg-top{display:flex;align-items:baseline;gap:6px}
+.msg-num{
+  flex:none;border:1px solid #cfe6f8;background:#eaf5ff;color:#2f6f9e;font-size:10px;
+  font-weight:900;letter-spacing:-.2px;border-radius:7px;padding:1px 6px;cursor:pointer;
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;line-height:1.5
+}
+.msg-num:hover{background:#d8ecff;border-color:#aed6f4}
+.msg.flash{outline:2px solid #ffc95e;outline-offset:2px;border-radius:12px;animation:flash 1.5s ease}
+@keyframes flash{0%{background:#fff3c9}100%{background:transparent}}
 .msg-name{font-size:11.5px;font-weight:800;color:#5c4f49}
 .msg-time{font-size:9.5px;color:#b3a79f}
 .msg-text{
@@ -243,6 +251,74 @@ main{position:relative;z-index:1;max-width:1180px;margin:0 auto;padding:6px 18px
 .memo.c2{background:#dff3ff;rotate:-.6deg}
 .memo.c3{background:#e2f8e9;rotate:1.4deg}
 .memo.c4{background:#efe6ff;rotate:-1deg}
+
+/* ---------- 호출칸 ---------- */
+.calls{margin-top:30px}
+.calls-head{display:flex;align-items:baseline;gap:9px;flex-wrap:wrap;margin:0 4px 12px}
+.calls-title{margin:0;font-size:17px;font-weight:800;letter-spacing:-.3px}
+.calls-sub{font-size:11.5px;color:#a2948a}
+.calls-sub b{color:#3f7fa8}
+.call-form{
+  display:flex;flex-wrap:wrap;align-items:flex-end;gap:9px;background:var(--paper);
+  border:1.5px solid var(--line);border-radius:18px;padding:12px 14px;box-shadow:var(--shadow-sm)
+}
+.cf-field{display:flex;flex-direction:column;gap:3px;font-size:10.5px;font-weight:800;color:#8a7c74}
+.cf-field select,.cf-field input{
+  border:1.5px solid #eee2d5;background:#fffdfa;border-radius:10px;padding:7px 10px;
+  font-size:12.5px;font-family:inherit;color:var(--ink);outline:none;transition:border-color .15s,box-shadow .15s
+}
+.cf-field select:focus,.cf-field input:focus{border-color:#9ed3f5;box-shadow:0 0 0 3px #e7f5ff}
+.cf-field.num input{width:74px}
+.cf-field.grow{flex:1;min-width:170px}
+.cf-field.grow input{width:100%}
+.cf-tilde{color:#b3a79f;font-weight:900;padding-bottom:8px}
+.calls-hint{font-size:11px;color:#a2948a;margin:8px 4px 12px}
+.bot-calls{display:grid;gap:11px}
+.bot-card{
+  background:var(--paper);border:1.5px solid var(--line);border-radius:18px;
+  padding:11px 13px 13px;box-shadow:var(--shadow-sm)
+}
+.bot-card.full{border-color:#f4cdb9;background:#fffaf6}
+.bot-top{display:flex;align-items:center;gap:8px;margin-bottom:9px}
+.bot-top .mini{flex:none;width:22px;height:24px}
+.bot-name{font-size:13px;font-weight:800}
+.bot-zone{font-size:10.5px;color:#a2948a}
+.bot-cap{
+  margin-left:auto;font-size:10.5px;font-weight:800;color:#7b8b84;background:#f0f7f3;
+  border:1px solid #dceee4;border-radius:999px;padding:2px 9px
+}
+.bot-card.full .bot-cap{color:#b4633f;background:#fdeee6;border-color:#f6d3c1}
+.call-pick{font-size:10.5px;padding:4px 9px;background:#f6f1ea;border-color:#ebe0d3;box-shadow:none}
+.slots{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px}
+.call-slot{
+  position:relative;border-radius:12px;padding:8px 8px 7px;min-height:70px;
+  display:flex;flex-direction:column;gap:3px;font-size:11px;background:#f6fbff;border:1.5px solid #d9ecfb
+}
+.call-slot .slot-no{
+  position:absolute;right:6px;top:4px;font-size:9px;font-weight:900;color:#b7c9d6
+}
+.call-slot.empty{
+  border:1.5px dashed #e7dbcd;background:#fdfaf5;color:#c6b9ae;
+  align-items:center;justify-content:center;font-size:10.5px;font-weight:700
+}
+.call-slot.empty .slot-no{color:#ddd0c4}
+.call-top{display:flex;align-items:center;gap:4px;flex-wrap:wrap;padding-right:10px}
+.call-from{font-size:11px;font-weight:900;color:#2f5e80}
+.call-range{
+  border:1px solid #cfe6f8;background:#fff;color:#2f6f9e;border-radius:6px;
+  padding:0 5px;font-size:9.5px;font-weight:800;cursor:pointer;
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace
+}
+.call-range:hover{background:#eaf5ff}
+.call-note{font-size:10.5px;line-height:1.35;color:#5a4d47;word-break:break-word}
+.call-foot{margin-top:auto;display:flex;align-items:center;gap:6px}
+.call-time{font-size:9px;color:#b3a79f}
+.call-done{
+  margin-left:auto;border:0;background:#dff0e6;color:#3f7d5e;border-radius:7px;
+  padding:2px 8px;font-size:9.5px;font-weight:900;cursor:pointer;transition:background .15s
+}
+.call-done:hover{background:#cae8d8}
+.call-done:disabled{opacity:.6;cursor:default}
 
 /* ---------- invite ---------- */
 .invite{margin-top:30px}
@@ -365,6 +441,20 @@ main{position:relative;z-index:1;max-width:1180px;margin:0 auto;padding:6px 18px
   .api-row .copy{top:20px;right:6px;padding:4px 8px;font-size:10.5px}
   .live{padding:6px 10px;font-size:11.5px}
   .btn{padding:8px 13px;font-size:12.5px}
+  .calls{margin-top:22px}
+  .calls-title{font-size:15.5px}
+  .calls-sub{font-size:10.5px;line-height:1.5}
+  .call-form{padding:11px 12px;gap:7px}
+  .cf-field.grow{flex:1 1 100%;min-width:0}
+  .cf-field.num input{width:64px}
+  .call-form .btn{width:100%;padding:9px 13px}
+  .slots{grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
+  .call-slot{padding:7px 6px 6px;min-height:74px;border-radius:10px}
+  .call-from{font-size:10.5px}
+  .call-range{font-size:9px;padding:0 4px}
+  .call-note{font-size:10px}
+  .call-slot.empty{font-size:9.5px}
+  .call-pick{padding:3px 7px;font-size:10px}
 }
 @media (prefers-reduced-motion:reduce){
   .critter-slot,.cloud{animation:none !important}

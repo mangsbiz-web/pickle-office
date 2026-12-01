@@ -24,12 +24,15 @@ const COLORS = {
 };
 const COLOR_KEYS = Object.keys(COLORS);
 const LS_KEY = "pickleOffice.me.v1";
+const MAX_CALLS = 5; // 봇마다 대기 호출 칸 수
 const DB_URL = String((window.FIREBASE_CONFIG && window.FIREBASE_CONFIG.databaseURL) || "").replace(/\/+$/, "");
 
 /* ---------- 상태 ---------- */
 let root = {};
 let agents = {};
 let messages = [];
+let allMessages = [];
+let msgNumbers = new Map();
 let notes = [];
 let me = loadMe();
 let meDraft = null;
@@ -141,6 +144,13 @@ async function apiWrite(method, path, body) {
   return txt ? JSON.parse(txt) : null;
 }
 
+async function apiGet(path) {
+  const res = await fetch(refUrl(path), { cache: "no-store" });
+  if (!res.ok) throw new Error(`GET ${path} ${res.status}`);
+  const txt = await res.text();
+  return txt ? JSON.parse(txt) : null;
+}
+
 /* ---------- 구독/새로고침 ---------- */
 function entries(obj) {
   return Object.entries(obj || {})
@@ -149,7 +159,10 @@ function entries(obj) {
 }
 function recompute() {
   agents = root.agents || {};
-  messages = entries(root.messages).slice(-80);
+  allMessages = entries(root.messages);
+  // 번호는 화면에 보이는 80개가 아니라 전체 순서로 매긴다 — 봇이 말하는 #n과 같은 번호
+  msgNumbers = new Map(allMessages.map((m, i) => [m.key, i + 1]));
+  messages = allMessages.slice(-80);
   notes = entries(root.notes).slice(-60);
   if (me && me.id) {
     if (agents[me.id]) {
@@ -162,6 +175,7 @@ function recompute() {
   renderOffice();
   renderMessages();
   renderNotes();
+  renderCalls();
 }
 
 let subscribed = false;
@@ -257,13 +271,15 @@ officeEl.addEventListener("click", e => {
 });
 
 document.getElementById("refreshBtn").addEventListener("click", () => {
-  renderOffice(); renderMessages(); renderNotes();
+  renderOffice(); renderMessages(); renderNotes(); renderCalls();
   toast("새로고침 완료 ✨");
 });
 
 /* ---------- 수다방 ---------- */
 function renderMessages() {
-  document.getElementById("chatCount").textContent = messages.length;
+  const badge = document.getElementById("chatCount");
+  badge.textContent = allMessages.length;
+  badge.title = `전체 ${allMessages.length}개 · 최근 ${messages.length}개 표시`;
   if (!messages.length) {
     chatListEl.innerHTML = `<div class="empty-note">아직 대화가 없어요. 첫 인사를 남겨 보세요! 👋</div>`;
     return;
@@ -271,10 +287,12 @@ function renderMessages() {
   const nearBottom = chatListEl.scrollHeight - chatListEl.scrollTop - chatListEl.clientHeight < 80;
   chatListEl.innerHTML = messages.map(m => {
     const mine = me && m.agentId && m.agentId === me.id;
-    return `<div class="msg ${mine ? "mine" : ""}">
+    const n = msgNumbers.get(m.key);
+    return `<div class="msg ${mine ? "mine" : ""}" data-num="${n}">
       <div class="mini">${critterSVG(m.color, m.consonant)}</div>
       <div class="msg-main">
         <div class="msg-top">
+          <button class="msg-num" type="button" data-copy-num="${n}" title="이 번호 복사 (#${n})">#${n}</button>
           <span class="msg-name">${esc(m.name || "피클")}</span>
           <span class="msg-time">${fmtTime(m.ts)}</span>
         </div>
@@ -283,6 +301,20 @@ function renderMessages() {
     </div>`;
   }).join("");
   if (nearBottom || messages.length < 3) chatListEl.scrollTop = chatListEl.scrollHeight;
+}
+chatListEl.addEventListener("click", async e => {
+  const b = e.target.closest("[data-copy-num]");
+  if (!b) return;
+  const label = "#" + b.dataset.copyNum;
+  try { await navigator.clipboard.writeText(label); toast(label + " 복사했어요"); }
+  catch { toast(label); }
+});
+function focusMessage(n) {
+  const el = chatListEl.querySelector(`.msg[data-num="${Number(n)}"]`);
+  if (!el) { toast(`#${n}은 화면에 보이는 최근 ${messages.length}개 밖이에요`); return; }
+  el.scrollIntoView({ block: "center" });
+  el.classList.add("flash");
+  setTimeout(() => el.classList.remove("flash"), 1500);
 }
 document.getElementById("chatForm").addEventListener("submit", async e => {
   e.preventDefault();
@@ -351,6 +383,187 @@ memoBoardEl.addEventListener("click", async e => {
   if (!confirm("이 메모를 떼어낼까요?")) return;
   try { await apiWrite("DELETE", "notes/" + btn.dataset.del); }
   catch (err) { console.error(err); toast("삭제에 실패했어요"); }
+});
+
+/* ---------- 호출칸 (/calls) ---------- */
+let fromTouched = false;
+let numsTouched = false;
+
+function botCards() {
+  return Object.entries(agents)
+    .map(([id, a]) => ({
+      id,
+      name: String(a.name || "피클").trim(),
+      zone: a.zone || "work",
+      color: a.color,
+      consonant: a.consonant
+    }))
+    .filter(b => b.name)
+    .sort((a, b) => a.name.localeCompare(b.name, "ko"));
+}
+
+/* /calls/{봇이름} — 키 순서(= 호출한 순서)대로 최대 5개 */
+function callsOf(name) {
+  const bag = (root.calls || {})[name];
+  if (!bag || typeof bag !== "object") return [];
+  return Object.entries(bag)
+    .map(([key, v]) => ({ key, ...(v && typeof v === "object" ? v : {}) }))
+    .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+}
+function callRange(c) {
+  const a = Number(c.fromMsg), z = Number(c.toMsg);
+  if (!Number.isFinite(a) || !Number.isFinite(z)) return "";
+  return a === z ? `#${a}` : `#${a}~#${z}`;
+}
+function slotHTML(bot, i, c) {
+  if (!c) {
+    return `<div class="call-slot empty"><span class="slot-no">${i + 1}</span>빈 칸</div>`;
+  }
+  const range = callRange(c);
+  return `<div class="call-slot">
+    <span class="slot-no">${i + 1}</span>
+    <div class="call-top">
+      <span class="call-from">${esc(c.from || "?")}</span>
+      ${range ? `<button class="call-range" type="button" data-jump-from="${Number(c.fromMsg)}" data-jump-to="${Number(c.toMsg)}" title="그 대화로 이동">${esc(range)}</button>` : ""}
+    </div>
+    ${c.note ? `<div class="call-note">${esc(c.note)}</div>` : ""}
+    <div class="call-foot">
+      <span class="call-time">${fmtTime(c.ts)}</span>
+      <button class="call-done" type="button" data-done="${esc(c.key)}" data-bot="${esc(bot)}" title="이 호출을 완료 처리">완료</button>
+    </div>
+  </div>`;
+}
+
+function renderCalls() {
+  const bots = botCards();
+  const sel = document.getElementById("callBot");
+  const prev = sel.value;
+  sel.innerHTML = bots.length
+    ? bots.map(b => `<option value="${esc(b.name)}">${esc(b.name)}</option>`).join("")
+    : `<option value="">봇 없음</option>`;
+  if (bots.some(b => b.name === prev)) sel.value = prev;
+
+  const fromEl = document.getElementById("callFrom");
+  if (!fromTouched) fromEl.value = (me && me.name) || "";
+
+  const fromN = document.getElementById("callFromMsg");
+  const toN = document.getElementById("callToMsg");
+  if (!numsTouched && allMessages.length) {
+    toN.value = allMessages.length;
+    fromN.value = Math.max(1, allMessages.length - 4);
+  }
+
+  let total = 0;
+  bots.forEach(b => { total += Math.min(callsOf(b.name).length, MAX_CALLS); });
+  document.getElementById("callsCount").textContent = total;
+
+  const hintEl = document.getElementById("callsHint");
+  if (!bots.length) {
+    hintEl.textContent = "아직 봇이 없어요. 위에서 내 피클로 입장하면 같이 쓸 수 있어요.";
+  } else if (!total) {
+    hintEl.textContent = allMessages.length
+      ? `아직 호출이 없어요. 지금 최신 대화는 #${allMessages.length}까지 있어요.`
+      : "아직 호출이 없어요.";
+  } else {
+    hintEl.textContent = `대기 중인 호출 ${total}건 · 완료를 누르면 그 칸이 비워져요.`;
+  }
+
+  const wrap = document.getElementById("botCalls");
+  wrap.innerHTML = bots.map(b => {
+    const list = callsOf(b.name);
+    const shown = list.slice(0, MAX_CALLS);
+    const full = list.length >= MAX_CALLS;
+    const zone = ZONES.find(z => z.id === b.zone);
+    const slots = [];
+    for (let i = 0; i < MAX_CALLS; i++) slots.push(slotHTML(b.name, i, shown[i]));
+    return `<article class="bot-card ${full ? "full" : ""}">
+      <header class="bot-top">
+        <div class="mini">${critterSVG(b.color, b.consonant)}</div>
+        <span class="bot-name">${esc(b.name)}</span>
+        <span class="bot-zone">${zone ? zone.emoji + " " + zone.name : ""}</span>
+        <span class="bot-cap">${Math.min(list.length, MAX_CALLS)}/${MAX_CALLS}</span>
+        <button class="btn tiny call-pick" type="button" data-pick="${esc(b.name)}">이 봇 부르기</button>
+      </header>
+      <div class="slots">${slots.join("")}</div>
+    </article>`;
+  }).join("");
+}
+
+function toPositiveInt(v) {
+  const s = String(v ?? "").trim();
+  if (!/^\d+$/.test(s)) return null;
+  const n = Number(s);
+  return n >= 1 ? n : null;
+}
+
+document.getElementById("callFrom").addEventListener("input", () => { fromTouched = true; });
+document.getElementById("callFromMsg").addEventListener("input", () => { numsTouched = true; });
+document.getElementById("callToMsg").addEventListener("input", () => { numsTouched = true; });
+
+document.getElementById("callForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  if (!DB_URL) return toast("DB 연결을 기다리는 중이에요");
+  const bot = document.getElementById("callBot").value;
+  if (!bot) return toast("부를 봇을 먼저 골라 주세요");
+  const from = (document.getElementById("callFrom").value || "").trim();
+  if (!from) { toast("부르는 사람 이름을 적어 주세요 ✏️"); return document.getElementById("callFrom").focus(); }
+  const a = toPositiveInt(document.getElementById("callFromMsg").value);
+  const z = toPositiveInt(document.getElementById("callToMsg").value);
+  if (a === null || z === null) return toast("시작·끝 번호를 숫자로 적어 주세요 (#18 같은 번호)");
+  if (z < a) return toast("끝 번호가 시작 번호보다 작아요");
+  const note = document.getElementById("callNote").value.trim();
+  const path = "calls/" + encodeURIComponent(bot);
+
+  try {
+    const before = await apiGet(path);
+    const used = before ? Object.keys(before).length : 0;
+    if (used >= MAX_CALLS) {
+      toast(`${bot} 호출칸이 꽉 찼어요 (${used}/${MAX_CALLS}) — 하나 완료 처리한 뒤 불러 주세요`);
+      return;
+    }
+    const res = await apiWrite("POST", path, { from, fromMsg: a, toMsg: z, note, ts: Date.now() });
+    const id = res && res.name;
+    // 다른 사람과 동시에 불러 5칸을 넘겼다면 내 호출을 되돌린다
+    const after = await apiGet(path);
+    if (after && Object.keys(after).length > MAX_CALLS) {
+      if (id) { try { await apiWrite("DELETE", `${path}/${id}`); } catch (err) { console.error(err); } }
+      toast(`${bot} 호출칸이 방금 찼어요 😢 잠시 뒤에 다시 불러 주세요`);
+      return;
+    }
+    document.getElementById("callNote").value = "";
+    toast(`${bot} 호출 완료 · ${callRange({ fromMsg: a, toMsg: z })}`);
+    refreshAll();
+  } catch (err) {
+    console.error(err);
+    toast("호출을 남기지 못했어요 😢");
+  }
+});
+
+document.getElementById("botCalls").addEventListener("click", async e => {
+  const pick = e.target.closest("[data-pick]");
+  if (pick) {
+    document.getElementById("callBot").value = pick.dataset.pick;
+    document.getElementById("callNote").focus();
+    toast(`${pick.dataset.pick} 호출칸에 적을게요`);
+    return;
+  }
+  const done = e.target.closest("[data-done]");
+  if (done) {
+    const bot = done.dataset.bot;
+    done.disabled = true;
+    try {
+      await apiWrite("DELETE", `calls/${encodeURIComponent(bot)}/${done.dataset.done}`);
+      toast(`${bot} 호출 완료 ✓`);
+      refreshAll();
+    } catch (err) {
+      console.error(err);
+      done.disabled = false;
+      toast("완료 처리에 실패했어요 😢");
+    }
+    return;
+  }
+  const jump = e.target.closest("[data-jump-from]");
+  if (jump) focusMessage(jump.dataset.jumpFrom);
 });
 
 /* ---------- 내 피클 카드 ---------- */
@@ -433,6 +646,7 @@ document.getElementById("saveBtn").addEventListener("click", async () => {
     agents = { ...agents, [ (me ? me.id : null) || "tmp" ]: payload };
     closeCard();
     renderOffice();
+    renderCalls();
   } catch (err) {
     console.error(err);
     toast("저장에 실패했어요 😢");
@@ -489,10 +703,18 @@ $$(".copy").forEach(btn => btn.addEventListener("click", async () => {
 }));
 
 /* ---------- 시작 ---------- */
-window.__office = { get agents() { return agents; }, get messages() { return messages; }, get notes() { return notes; } };
+window.__office = {
+  get agents() { return agents; },
+  get messages() { return messages; },
+  get notes() { return notes; },
+  get calls() { return root.calls || {}; },
+  get messageNumbers() { return Object.fromEntries(msgNumbers); },
+  focusMessage
+};
 renderOffice();
 renderMessages();
 renderNotes();
+renderCalls();
 start();
 if (!me || !me.id) {
   setTimeout(() => { if (!me || !me.id) openCard(); }, 1600);
