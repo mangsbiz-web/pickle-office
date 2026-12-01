@@ -312,6 +312,8 @@ chatListEl.addEventListener("click", async e => {
 function focusMessage(n) {
   const el = chatListEl.querySelector(`.msg[data-num="${Number(n)}"]`);
   if (!el) { toast(`#${n}은 화면에 보이는 최근 ${messages.length}개 밖이에요`); return; }
+  const panel = chatListEl.closest(".chat-panel");
+  if (panel) panel.scrollIntoView({ block: "center" });
   el.scrollIntoView({ block: "center" });
   el.classList.add("flash");
   setTimeout(() => el.classList.remove("flash"), 1500);
