@@ -786,6 +786,7 @@ function syncCardBtn() {
   const open = !cardModal.hidden;
   btn.setAttribute("aria-expanded", open ? "true" : "false");
   btn.classList.toggle("on", open);
+  document.body.classList.toggle("card-open", open);
 }
 
 function buildCardForm() {

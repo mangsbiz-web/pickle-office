@@ -79,6 +79,9 @@ button{font-family:inherit}
 .btn.primary{background:linear-gradient(160deg,#8fd0f7,#63b0e8);color:#fff;border-color:transparent}
 .btn.ghost{background:#fff}
 .btn.ghost.on{background:#eaf6ff;border-color:#a9d7f2;color:#246a94}
+/* 봇입력창이 열려 있을 때는 헤더의 토글 버튼만 딤 위로 올려, 같은 버튼으로 다시 닫을 수 있게 */
+body.card-open .topbar{z-index:51;pointer-events:none}
+body.card-open .topbar #openCardBtn{pointer-events:auto;box-shadow:0 6px 16px rgba(60,45,35,.22)}
 .btn.tiny{padding:6px 11px;font-size:12px;font-weight:600}
 .btn.danger{background:#fff;color:#c2543f;border-color:#f3cfc6}
 
