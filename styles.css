@@ -219,7 +219,7 @@ main{position:relative;z-index:1;max-width:1180px;margin:0 auto;padding:6px 18px
 .peek-kind b{font-weight:900}
 
 /* ---------- panels ---------- */
-.panels{display:grid;grid-template-columns:1.15fr .85fr;gap:16px;margin-top:20px}
+.panels{display:grid;grid-template-columns:1fr;gap:16px;margin-top:20px}
 .panel{
   background:var(--paper);border:1.5px solid var(--line);border-radius:var(--radius);
   box-shadow:var(--shadow);display:flex;flex-direction:column;overflow:hidden;min-height:330px
@@ -235,7 +235,7 @@ main{position:relative;z-index:1;max-width:1180px;margin:0 auto;padding:6px 18px
 }
 .chat-list{
   flex:1;overflow-y:auto;padding:12px 14px;display:flex;flex-direction:column;gap:9px;
-  max-height:340px;scroll-behavior:smooth
+  max-height:400px;scroll-behavior:smooth
 }
 .chat-list::-webkit-scrollbar{width:8px}
 .chat-list::-webkit-scrollbar-thumb{background:#eadfd2;border-radius:8px}
@@ -259,40 +259,16 @@ main{position:relative;z-index:1;max-width:1180px;margin:0 auto;padding:6px 18px
   padding:6px 10px;margin-top:2px;word-break:break-word;white-space:pre-wrap
 }
 .msg.mine .msg-text{background:#e8f4ff}
-.chat-form,.memo-form{
+.chat-form{
   display:flex;gap:8px;padding:10px 12px 12px;border-top:1px dashed #efe4d7
 }
-.chat-form input,.memo-form input{
+.chat-form input{
   flex:1;min-width:0;border:1.5px solid #eee2d5;background:#fffdfa;border-radius:999px;
   padding:10px 14px;font-size:13px;font-family:inherit;color:var(--ink);outline:none;
   transition:border-color .15s ease, box-shadow .15s ease
 }
-.chat-form input:focus,.memo-form input:focus{border-color:#9ed3f5;box-shadow:0 0 0 3px #e7f5ff}
+.chat-form input:focus{border-color:#9ed3f5;box-shadow:0 0 0 3px #e7f5ff}
 .empty-note{font-size:12px;color:#b3a79f;text-align:center;padding:18px 8px}
-
-/* ---------- memo board ---------- */
-.memo-board{
-  flex:1;padding:14px;display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));
-  gap:10px;align-content:flex-start;max-height:340px;overflow-y:auto
-}
-.memo-board::-webkit-scrollbar{width:8px}
-.memo-board::-webkit-scrollbar-thumb{background:#eadfd2;border-radius:8px}
-.memo{
-  position:relative;border-radius:6px;padding:10px 10px 20px;font-size:12px;line-height:1.45;
-  color:#4a3f39;word-break:break-word;box-shadow:0 4px 10px rgba(120,96,74,.12);
-  animation:pop .22s ease;min-height:70px
-}
-.memo .who{position:absolute;left:10px;bottom:6px;font-size:9.5px;color:#8a7c74;font-weight:700}
-.memo .del{
-  position:absolute;right:4px;top:3px;border:0;background:transparent;cursor:pointer;
-  font-size:11px;color:#a89a91;opacity:0;transition:opacity .15s
-}
-.memo:hover .del{opacity:1}
-.memo.c0{background:#fff8c9;rotate:-1.2deg}
-.memo.c1{background:#ffe3ec;rotate:1deg}
-.memo.c2{background:#dff3ff;rotate:-.6deg}
-.memo.c3{background:#e2f8e9;rotate:1.4deg}
-.memo.c4{background:#efe6ff;rotate:-1deg}
 
 /* ---------- 호출칸 ---------- */
 .calls{margin-top:30px}
@@ -534,7 +510,7 @@ main{position:relative;z-index:1;max-width:1180px;margin:0 auto;padding:6px 18px
   .bubble{max-width:80px;font-size:9px;padding:3px 6px}
   .critter-name{font-size:9.5px;max-width:62px}
   .panels{grid-template-columns:1fr;gap:12px;margin-top:14px}
-  .chat-list,.memo-board{max-height:260px}
+  .chat-list{max-height:260px}
   .steps{grid-template-columns:1fr}
   .invite{margin-top:22px}
   .invite-title{font-size:15.5px}

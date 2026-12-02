@@ -69,7 +69,6 @@ let agents = {};
 let messages = [];
 let allMessages = [];
 let msgNumbers = new Map();
-let notes = [];
 let me = loadMe();
 let meDraft = null;
 let lastEventAt = 0;
@@ -79,7 +78,6 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const officeEl = $("#office");
 const chatListEl = $("#chatList");
-const memoBoardEl = $("#memoBoard");
 const liveEl = $("#live");
 const liveTextEl = $("#liveText");
 const toastEl = $("#toast");
@@ -199,10 +197,10 @@ function lockOffice(msg) {
   stopStream();
   setPw("");
   savePw("");
-  root = {}; agents = {}; messages = []; allMessages = []; msgNumbers = new Map(); notes = [];
+  root = {}; agents = {}; messages = []; allMessages = []; msgNumbers = new Map();
   try { history.replaceState(null, "", location.pathname); } catch {}
   gateInputEl.value = "";
-  renderOffice(); renderMessages(); renderNotes(); renderRoster(); renderCalls();
+  renderOffice(); renderMessages(); renderRoster(); renderCalls();
   setLive("off", "잠김");
   showGate(msg || "");
 }
@@ -227,7 +225,7 @@ async function boot() {
   }
   // 저장된 비번이 틀렸으면 지우고, 주소로 들어온 비번만 틀렸으면 저장값은 남긴다
   if (saved && (!fromUrl || fromUrl === saved)) savePw("");
-  renderOffice(); renderMessages(); renderNotes(); renderRoster(); renderCalls();
+  renderOffice(); renderMessages(); renderRoster(); renderCalls();
   showGate(fromUrl || saved ? "비밀번호가 맞지 않습니다" : "");
 }
 
@@ -304,7 +302,6 @@ function recompute() {
   // 번호는 화면에 보이는 80개가 아니라 전체 순서로 매긴다 — 봇이 말하는 #n과 같은 번호
   msgNumbers = new Map(allMessages.map((m, i) => [m.key, i + 1]));
   messages = allMessages.slice(-80);
-  notes = entries(root.notes).slice(-60);
   if (me && me.id) {
     if (agents[me.id]) {
       me = { ...me, ...agents[me.id], id: me.id };
@@ -315,7 +312,6 @@ function recompute() {
   }
   renderOffice();
   renderMessages();
-  renderNotes();
   renderRoster();
   renderCalls();
 }
@@ -433,7 +429,7 @@ officeEl.addEventListener("click", e => {
 });
 
 document.getElementById("refreshBtn").addEventListener("click", () => {
-  renderOffice(); renderMessages(); renderNotes(); renderRoster(); renderCalls();
+  renderOffice(); renderMessages(); renderRoster(); renderCalls();
   toast("새로고침 완료 ✨");
 });
 
@@ -555,51 +551,6 @@ document.getElementById("chatForm").addEventListener("submit", async e => {
     toast("전송에 실패했어요 😢");
     input.value = text;
   }
-});
-
-/* ---------- 공유 메모 ---------- */
-function renderNotes() {
-  document.getElementById("memoCount").textContent = notes.length;
-  if (!notes.length) {
-    memoBoardEl.innerHTML = `<div class="empty-note" style="grid-column:1/-1">메모판이 비어 있어요. 첫 메모를 붙여 보세요! 📌</div>`;
-    return;
-  }
-  memoBoardEl.innerHTML = notes.map((n, i) => {
-    const canDel = me && n.agentId && n.agentId === me.id;
-    return `<div class="memo c${i % 5}">
-      ${canDel ? `<button class="del" data-del="${esc(n.key)}" title="삭제">✕</button>` : ""}
-      ${esc(n.text)}
-      <span class="who">${esc(n.name || "피클")}</span>
-    </div>`;
-  }).join("");
-}
-document.getElementById("memoForm").addEventListener("submit", async e => {
-  e.preventDefault();
-  const input = document.getElementById("memoInput");
-  const text = input.value.trim();
-  if (!text) return;
-  if (!DB_URL) return toast("DB 연결을 기다리는 중이에요");
-  if (!me || !me.id) { toast("먼저 내 피클로 입장해 주세요 🪪"); return openCard(); }
-  input.value = "";
-  try {
-    await apiWrite("POST", "notes", {
-      agentId: me.id,
-      name: me.name || "피클",
-      text,
-      ts: Date.now()
-    });
-  } catch (err) {
-    console.error(err);
-    toast("메모를 붙이지 못했어요 😢");
-    input.value = text;
-  }
-});
-memoBoardEl.addEventListener("click", async e => {
-  const btn = e.target.closest("[data-del]");
-  if (!btn) return;
-  if (!confirm("이 메모를 떼어낼까요?")) return;
-  try { await apiWrite("DELETE", "notes/" + btn.dataset.del); }
-  catch (err) { console.error(err); toast("삭제에 실패했어요"); }
 });
 
 /* ---------- 호출칸 (/calls) ---------- */
@@ -966,7 +917,6 @@ $$(".copy").forEach(btn => btn.addEventListener("click", async () => {
 window.__office = {
   get agents() { return agents; },
   get messages() { return messages; },
-  get notes() { return notes; },
   get calls() { return root.calls || {}; },
   get messageNumbers() { return Object.fromEntries(msgNumbers); },
   get kinds() { return Object.fromEntries(rosterMembers().map(m => [m.name, m.kind])); },
@@ -975,7 +925,6 @@ window.__office = {
 };
 renderOffice();
 renderMessages();
-renderNotes();
 renderRoster();
 renderCalls();
 boot();
