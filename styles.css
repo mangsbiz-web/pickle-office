@@ -368,6 +368,12 @@ main{position:relative;z-index:1;max-width:1180px;margin:0 auto;padding:6px 18px
 /* ---------- invite ---------- */
 .invite{margin-top:30px}
 .invite-title{font-size:17px;font-weight:800;letter-spacing:-.3px;margin:0 0 14px 4px}
+#copyInvite{margin:-4px 0 14px 4px}
+#copyInvite + textarea{
+  margin:0 0 14px;padding:10px 12px;box-sizing:border-box;
+  border:1.5px solid var(--line);border-radius:12px;background:var(--paper);color:var(--ink);
+  font:inherit;font-size:12px;line-height:1.55;resize:vertical
+}
 .steps{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
 .step{
   position:relative;background:var(--paper);border:1.5px solid var(--line);border-radius:18px;

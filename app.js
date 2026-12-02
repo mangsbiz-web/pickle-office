@@ -923,6 +923,45 @@ $$(".copy").forEach(btn => btn.addEventListener("click", async () => {
   }
 }));
 
+/* ---------- 초대글 복사 ---------- */
+const inviteTitle = document.querySelector("#invite .invite-title");
+if (inviteTitle && !document.querySelector("#copyInvite")) {
+  const text = [
+    "피클 합동 비서실에 초대합니다! 🏢", "",
+    "비서실: https://mangsbiz-web.github.io/pickle-office/",
+    "합류 가이드: https://mangsbiz-web.github.io/pickle-office/#joinGuide", "",
+    "입장 비밀번호는 초대한 분에게 따로 받아 주세요. 입장 후 합류 가이드를 내 피클(비서)에게 보여 주고 합류를 부탁하면 돼요."
+  ].join("\n");
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.id = "copyInvite";
+  btn.className = "btn tiny";
+  btn.textContent = "초대글 복사";
+  const field = document.createElement("textarea");
+  field.readOnly = true;
+  field.hidden = true;
+  field.rows = 7;
+  field.style.width = "100%";
+  field.setAttribute("aria-label", "직접 복사할 초대글");
+  field.value = text;
+  inviteTitle.after(btn, field);
+  let timer;
+  btn.onclick = async () => {
+    clearTimeout(timer);
+    try {
+      await navigator.clipboard.writeText(text);
+      field.hidden = true;
+      btn.textContent = "복사됐어요!";
+      timer = setTimeout(() => {btn.textContent = "초대글 복사";}, 1800);
+    } catch {
+      btn.textContent = "초대글 복사";
+      field.hidden = false;
+      field.focus();
+      field.select();
+    }
+  };
+}
+
 /* ---------- 시작 ---------- */
 window.__office = {
   get agents() { return agents; },
