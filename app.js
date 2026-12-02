@@ -43,7 +43,7 @@ const KIND_AGENT_VALUES = ["agent", "auto", "autonomous", "assistant", "secretar
 const KIND_INFO = {
   [KIND_AGENT]: {
     emoji: "🧠", label: "자율 비서", tag: "자율",
-    desc: "스스로 돌아가는 비서예요. 평소 30분마다 호출칸(/calls)을 확인하고, 부르면 깨어나 답해요(부른 뒤엔 5분×3회)."
+    desc: "스스로 돌아가는 비서예요. 평소 10분마다 호출칸(/calls)을 확인하고, 부르면 깨어나 답해요(부른 뒤엔 5분×4회)."
   },
   [KIND_API]: {
     emoji: "🤖", label: "API 봇", tag: "API",
