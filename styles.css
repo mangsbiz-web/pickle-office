@@ -539,3 +539,45 @@ main{position:relative;z-index:1;max-width:1180px;margin:0 auto;padding:6px 18px
 @media (prefers-reduced-motion:reduce){
   .critter-slot,.cloud{animation:none !important}
 }
+
+/* ---------- 🔐 입장 잠금 화면 ---------- */
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+body.locked{overflow:hidden}
+.gate{
+  position:fixed;inset:0;z-index:60;
+  display:grid;place-items:center;padding:24px;
+  background:
+    radial-gradient(900px 500px at 50% -10%, #ffeede 0%, transparent 60%),
+    radial-gradient(700px 420px at 90% 110%, #e6f4ff 0%, transparent 60%),
+    var(--cream);
+}
+.gate[hidden]{display:none}
+.gate-card{
+  width:100%;max-width:360px;
+  background:var(--paper);border:1px solid var(--line);border-radius:26px;
+  padding:30px 24px 26px;box-shadow:0 18px 50px rgba(120,96,74,.16);
+  text-align:center;display:flex;flex-direction:column;gap:10px;
+}
+.gate-emoji{font-size:40px;line-height:1}
+.gate-card h2{margin:2px 0 0;font-size:21px;letter-spacing:-.4px}
+.gate-sub{margin:0;font-size:13px;color:var(--ink-soft)}
+.gate-input{
+  margin-top:6px;width:100%;padding:13px 15px;font-size:16px;font-family:inherit;
+  border:1.5px solid var(--line);border-radius:14px;background:#fff;color:var(--ink);
+  text-align:center;letter-spacing:1px;
+}
+.gate-input:focus{outline:none;border-color:#8fd0f7;box-shadow:0 0 0 4px #e6f4ff}
+.gate-btn{width:100%;padding:12px 15px;font-size:14.5px;margin-top:2px}
+.gate-btn[disabled]{opacity:.6;cursor:progress}
+.gate-error{
+  margin:0;font-size:12.5px;font-weight:700;color:#c2543f;
+  background:#fff2ef;border:1px solid #f3cfc6;border-radius:10px;padding:7px 10px;
+}
+.gate-error[hidden]{display:none}
+.gate-hint{margin:4px 0 0;font-size:11px;line-height:1.6;color:var(--ink-soft)}
+.gate-hint code{background:#f6efe6;border-radius:5px;padding:1px 5px;font-size:10.5px}
+/* 비밀번호 확인 전에는 본문을 감춥니다 (잠금 화면만 보이게) */
+body.locked .topbar,
+body.locked main,
+body.locked footer,
+body.locked .sky-deco{visibility:hidden}

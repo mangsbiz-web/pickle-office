@@ -24,8 +24,11 @@ const COLORS = {
 };
 const COLOR_KEYS = Object.keys(COLORS);
 const LS_KEY = "pickleOffice.me.v1";
+const PW_KEY = "pickleOffice.pw.v1"; // 입장 비밀번호는 이 브라우저에만 저장합니다
 const MAX_CALLS = 5; // 봇마다 대기 호출 칸 수
-const DB_URL = String((window.FIREBASE_CONFIG && window.FIREBASE_CONFIG.databaseURL) || "").replace(/\/+$/, "");
+const DB_BASE = String((window.FIREBASE_CONFIG && window.FIREBASE_CONFIG.databaseURL) || "").replace(/\/+$/, "");
+let pw = "";       // 지금 쓰는 입장 비밀번호(= DB 비밀 경로 이름)
+let DB_URL = "";    // DB_BASE + "/" + 비밀 경로
 
 /* ---------- 명단 구분: 자율 비서 vs API 봇 ----------
    /agents/{id} 에 kind(또는 type) 값이 있으면 그 값을 먼저 따르고,
@@ -148,6 +151,109 @@ function setLive(state, text) {
 }
 
 /* ============================================================
+   🔐 입장 잠금 — 비밀번호(= DB 비밀 경로)를 넣기 전에는 DB를 읽지 않습니다
+   비밀번호는 localStorage에만 저장되고, 주소의 ?pw=… 로도 들어올 수 있습니다.
+   ============================================================ */
+const gateEl = $("#gate");
+const gateFormEl = $("#gateForm");
+const gateInputEl = $("#gateInput");
+const gateErrorEl = $("#gateError");
+const gateBtnEl = $("#gateBtn");
+const lockBtnEl = $("#lockBtn");
+
+function storedPw() { try { return localStorage.getItem(PW_KEY) || ""; } catch { return ""; } }
+function savePw(v) { try { v ? localStorage.setItem(PW_KEY, v) : localStorage.removeItem(PW_KEY); } catch {} }
+function urlPw() {
+  try { return (new URLSearchParams(location.search).get("pw") || "").trim(); } catch { return ""; }
+}
+function setPw(v) { pw = String(v || ""); DB_URL = pw ? `${DB_BASE}/${encodeURIComponent(pw)}` : ""; }
+
+/* 비밀번호가 맞는지 서버에 물어봅니다.
+   - 401/403 → 권한 없음 = 틀림
+   - 읽었는데 비어 있음(null) → 그런 비밀 경로가 없음 = 틀림 */
+async function verifyPw(candidate) {
+  if (!candidate || !DB_BASE) return false;
+  try {
+    const res = await fetch(`${DB_BASE}/${encodeURIComponent(candidate)}/.json`, { cache: "no-store" });
+    if (res.status === 401 || res.status === 403) return false;
+    if (!res.ok) return false;
+    const txt = await res.text();
+    if (!txt || txt === "null") return false;
+    const v = JSON.parse(txt);
+    return !!v && typeof v === "object" && Object.keys(v).length > 0;
+  } catch { return false; }
+}
+
+function showGate(msg) {
+  gateErrorEl.hidden = !msg;
+  if (msg) gateErrorEl.textContent = msg;
+  gateEl.hidden = false;
+  document.body.classList.add("locked");
+  setTimeout(() => { try { gateInputEl.focus(); } catch {} }, 60);
+}
+function hideGate() {
+  gateEl.hidden = true;
+  document.body.classList.remove("locked");
+}
+function lockOffice(msg) {
+  stopStream();
+  setPw("");
+  savePw("");
+  root = {}; agents = {}; messages = []; allMessages = []; msgNumbers = new Map(); notes = [];
+  try { history.replaceState(null, "", location.pathname); } catch {}
+  gateInputEl.value = "";
+  renderOffice(); renderMessages(); renderNotes(); renderRoster(); renderCalls();
+  setLive("off", "잠김");
+  showGate(msg || "");
+}
+
+async function enterOffice(candidate) {
+  const ok = await verifyPw(candidate);
+  if (!ok) return false;
+  setPw(candidate);
+  savePw(candidate);
+  hideGate();
+  lastRootJson = null;
+  start();
+  return true;
+}
+
+async function boot() {
+  const fromUrl = urlPw();
+  const saved = storedPw();
+  for (const candidate of [fromUrl, saved]) {
+    if (!candidate) continue;
+    if (await enterOffice(candidate)) return;
+  }
+  // 저장된 비번이 틀렸으면 지우고, 주소로 들어온 비번만 틀렸으면 저장값은 남긴다
+  if (saved && (!fromUrl || fromUrl === saved)) savePw("");
+  renderOffice(); renderMessages(); renderNotes(); renderRoster(); renderCalls();
+  showGate(fromUrl || saved ? "비밀번호가 맞지 않습니다" : "");
+}
+
+gateFormEl.addEventListener("submit", async e => {
+  e.preventDefault();
+  const v = gateInputEl.value.trim();
+  if (!v) return;
+  gateBtnEl.disabled = true;
+  gateErrorEl.hidden = true;
+  const ok = await enterOffice(v);
+  gateBtnEl.disabled = false;
+  if (!ok) {
+    gateErrorEl.textContent = "비밀번호가 맞지 않습니다";
+    gateErrorEl.hidden = false;
+    gateInputEl.select();
+  }
+});
+
+if (lockBtnEl) lockBtnEl.addEventListener("click", () => {
+  lockOffice("");
+  toast("잠갔어요. 비밀번호를 다시 입력해 주세요 🔒");
+});
+
+document.body.classList.add("locked");
+
+/* ============================================================
    Firebase REST (스트리밍 구독 + 쓰기)
    ============================================================ */
 function refUrl(path) { return path ? `${DB_URL}/${path}.json` : `${DB_URL}/.json`; }
@@ -172,6 +278,7 @@ async function apiWrite(method, path, body) {
   const opt = { method, headers: { "Content-Type": "application/json" } };
   if (body !== undefined) opt.body = JSON.stringify(body);
   const res = await fetch(refUrl(path), opt);
+  if (res.status === 401 || res.status === 403) { lockOffice("비밀번호가 맞지 않습니다"); throw new Error("locked"); }
   if (!res.ok) throw new Error(`${method} ${path} ${res.status}`);
   const txt = await res.text();
   return txt ? JSON.parse(txt) : null;
@@ -179,6 +286,7 @@ async function apiWrite(method, path, body) {
 
 async function apiGet(path) {
   const res = await fetch(refUrl(path), { cache: "no-store" });
+  if (res.status === 401 || res.status === 403) { lockOffice("비밀번호가 맞지 않습니다"); throw new Error("locked"); }
   if (!res.ok) throw new Error(`GET ${path} ${res.status}`);
   const txt = await res.text();
   return txt ? JSON.parse(txt) : null;
@@ -214,21 +322,39 @@ function recompute() {
 
 let subscribed = false;
 let lastRootJson = null;
+let streamEs = null;
+let refreshTimer = null;
+let cardPrompted = false;
 function start() {
-  if (!DB_URL || DB_URL.includes("REPLACE_ME")) {
+  if (!DB_BASE || DB_BASE.includes("REPLACE_ME")) {
     setLive("off", "DB 설정 필요");
     return;
   }
+  if (!pw) return;
   fillDbUrl();
   refreshAll();
   // 실시간(가능하면 즉시 반영)
   subscribeRoot();
   // 안전망: 스트림이 끊겨도 5초 안에 따라잡는다
-  setInterval(refreshAll, 5000);
+  clearInterval(refreshTimer);
+  refreshTimer = setInterval(refreshAll, 5000);
+  // 처음 들어온 사람에게 내 피클 카드 한 번 띄우기
+  if (!cardPrompted) {
+    cardPrompted = true;
+    setTimeout(() => { if (!me || !me.id) openCard(); }, 1600);
+  }
+}
+function stopStream() {
+  clearInterval(refreshTimer);
+  refreshTimer = null;
+  if (streamEs) { try { streamEs.close(); } catch {} streamEs = null; }
+  subscribed = false;
+  lastRootJson = null;
 }
 async function refreshAll() {
   try {
     const res = await fetch(refUrl(""), { cache: "no-store" });
+    if (res.status === 401 || res.status === 403) { lockOffice("비밀번호가 맞지 않습니다"); return; }
     if (!res.ok) throw new Error("GET root " + res.status);
     const txt = await res.text();
     lastEventAt = Date.now();
@@ -247,6 +373,7 @@ function subscribeRoot() {
   subscribed = true;
   let es;
   try { es = new EventSource(refUrl("")); } catch { return; }
+  streamEs = es;
   es.addEventListener("put", ev => {
     let m; try { m = JSON.parse(ev.data); } catch { return; }
     if (!m.path || m.path === "/") root = m.data || {};
@@ -818,8 +945,10 @@ document.addEventListener("keydown", e => {
 
 /* ---------- DB 주소 채우기 / 복사 ---------- */
 function fillDbUrl() {
-  $$("pre code .db").forEach(el => { el.textContent = DB_URL; });
-  document.getElementById("repoLink").href = "https://github.com/mangsbiz-web/pickle-office";
+  // 초대 안내의 예시 주소에는 지금 입장한 비밀 경로가 포함된 실제 주소를 채웁니다.
+  $$("pre code .db").forEach(el => { el.textContent = DB_URL || DB_BASE; });
+  const repoLink = document.getElementById("repoLink");
+  if (repoLink) repoLink.href = "https://github.com/mangsbiz-web/pickle-office";
 }
 $$(".copy").forEach(btn => btn.addEventListener("click", async () => {
   const pre = btn.parentElement.querySelector("pre");
@@ -849,7 +978,4 @@ renderMessages();
 renderNotes();
 renderRoster();
 renderCalls();
-start();
-if (!me || !me.id) {
-  setTimeout(() => { if (!me || !me.id) openCard(); }, 1600);
-}
+boot();

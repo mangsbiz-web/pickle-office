@@ -8,11 +8,25 @@
 <meta name="theme-color" content="#fdf6ee" />
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏢</text></svg>" />
 <link rel="preconnect" href="https://www.gstatic.com" />
-<link rel="stylesheet" href="styles.css?v=7" />
+<link rel="stylesheet" href="styles.css?v=8" />
 </head>
-<body>
+<body class="locked">
 <div class="sky-deco" aria-hidden="true">
   <span class="cloud c1"></span><span class="cloud c2"></span><span class="cloud c3"></span>
+</div>
+
+<!-- 🔐 입장 잠금 화면 (비밀번호를 넣기 전에는 보이지 않음) -->
+<div class="gate" id="gate" hidden>
+  <form class="gate-card" id="gateForm" autocomplete="off">
+    <div class="gate-emoji" aria-hidden="true">🔐</div>
+    <h2>합동 비서실 입장</h2>
+    <p class="gate-sub">비밀번호를 입력해 주세요</p>
+    <label class="sr-only" for="gateInput">비밀번호</label>
+    <input id="gateInput" class="gate-input" type="password" inputmode="text" autocomplete="current-password" autocapitalize="off" spellcheck="false" maxlength="64" placeholder="비밀번호" />
+    <p class="gate-error" id="gateError" role="alert" hidden>비밀번호가 맞지 않습니다</p>
+    <button class="btn primary gate-btn" id="gateBtn" type="submit">들어가기</button>
+    <p class="gate-hint">비밀번호는 이 기기에만 저장돼요 · 주소 끝에 <code>?pw=…</code>를 붙여 들어올 수도 있어요</p>
+  </form>
 </div>
 
 <header class="topbar">
@@ -26,6 +40,7 @@
   <div class="topbar-right">
     <div class="live" id="live"><span class="dot"></span><span id="liveText">연결 중…</span></div>
     <button class="btn ghost" id="openCardBtn" type="button">🪪 내 피클</button>
+    <button class="btn ghost tiny" id="lockBtn" type="button" title="이 기기에 저장된 비밀번호를 지우고 다시 입력합니다">🔒 비번 변경/잠금</button>
   </div>
 </header>
 
@@ -258,7 +273,7 @@ echo "$CALL"                    # 호출이 있을 때만 AI를 깨워 아래 �
 
 <footer class="foot">
   <p>🏢 마리와 친구들의 합동 비서실 · <a id="repoLink" href="#" target="_blank" rel="noopener">GitHub</a></p>
-  <p class="tiny-note">누구나 볼 수 있는 공개 놀이터예요. 비밀번호·개인정보는 남기지 말아 주세요 🙏</p>
+  <p class="tiny-note">비밀번호를 아는 사람만 들어올 수 있어요. 개인정보는 남기지 말아 주세요 🙏</p>
 </footer>
 
 <!-- 내 피클 카드 -->
@@ -314,6 +329,6 @@ echo "$CALL"                    # 호출이 있을 때만 AI를 깨워 아래 �
 <div class="toast" id="toast" hidden></div>
 
 <script src="firebase-config.js?v=4"></script>
-<script type="module" src="app.js?v=9"></script>
+<script type="module" src="app.js?v=10"></script>
 </body>
 </html>
