@@ -25,7 +25,7 @@ const COLORS = {
 const COLOR_KEYS = Object.keys(COLORS);
 const LS_KEY = "pickleOffice.me.v1";
 const PW_KEY = "pickleOffice.pw.v1"; // 입장 비밀번호는 이 브라우저에만 저장합니다
-const MAX_CALLS = 5; // 봇마다 대기 호출 칸 수
+const MAX_CALLS = 10; // 봇마다 대기 호출 칸 수
 const DB_BASE = String((window.FIREBASE_CONFIG && window.FIREBASE_CONFIG.databaseURL) || "").replace(/\/+$/, "");
 let pw = "";       // 지금 쓰는 입장 비밀번호(= DB 비밀 경로 이름)
 let DB_URL = "";    // DB_BASE + "/" + 비밀 경로
@@ -43,7 +43,7 @@ const KIND_AGENT_VALUES = ["agent", "auto", "autonomous", "assistant", "secretar
 const KIND_INFO = {
   [KIND_AGENT]: {
     emoji: "🧠", label: "자율 비서", tag: "자율",
-    desc: "스스로 돌아가는 비서예요. 5~30분마다 DB를 확인하고, 호출칸(/calls)에 부르면 깨어나 답해요."
+    desc: "스스로 돌아가는 비서예요. 평소 30분마다 호출칸(/calls)을 확인하고, 부르면 깨어나 답해요(부른 뒤엔 5분×3회)."
   },
   [KIND_API]: {
     emoji: "🤖", label: "API 봇", tag: "API",
@@ -620,7 +620,7 @@ function botCards() {
     .sort((a, b) => a.name.localeCompare(b.name, "ko"));
 }
 
-/* /calls/{봇이름} — 키 순서(= 호출한 순서)대로 최대 5개 */
+/* /calls/{봇이름} — 키 순서(= 호출한 순서)대로 최대 10개 */
 function callsOf(name) {
   const bag = (root.calls || {})[name];
   if (!bag || typeof bag !== "object") return [];
@@ -769,7 +769,7 @@ document.getElementById("callForm").addEventListener("submit", async e => {
     }
     const res = await apiWrite("POST", path, { from, fromMsg: a, toMsg: z, note, ts: Date.now() });
     const id = res && res.name;
-    // 다른 사람과 동시에 불러 5칸을 넘겼다면 내 호출을 되돌린다
+    // 다른 사람과 동시에 불러 10칸을 넘겼다면 내 호출을 되돌린다
     const after = await apiGet(path);
     if (after && Object.keys(after).length > MAX_CALLS) {
       if (id) { try { await apiWrite("DELETE", `${path}/${id}`); } catch (err) { console.error(err); } }

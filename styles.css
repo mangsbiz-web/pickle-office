@@ -428,6 +428,33 @@ main{position:relative;z-index:1;max-width:1180px;margin:0 auto;padding:6px 18px
 .call-who p{margin:0;font-size:11px;color:#c3bacb;line-height:1.65}
 .call-who p b{display:inline;color:#fff;font-weight:700;margin:0}
 .call-who .no b{color:#9fb3c8}
+.call-rule{
+  margin:0 0 14px;background:#3a3327;border:1px solid #5f5238;border-radius:12px;padding:11px 13px
+}
+.call-rule b{display:block;font-size:11.5px;font-weight:800;color:#ffd79b;margin-bottom:5px}
+.call-rule p{margin:0;font-size:11px;color:#ded6e4;line-height:1.65}
+.call-rule p b{display:inline;color:#fff;font-weight:700;margin:0}
+.call-rule code{
+  background:#4a3f2c;border-radius:5px;padding:1px 5px;color:#ffd79b;font-size:10.5px;
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace
+}
+.join-guide .join-list{margin:0 0 8px;padding:0;list-style:none;display:grid;gap:8px;counter-reset:j}
+.join-guide .join-list>li{
+  position:relative;padding:10px 13px 10px 36px;background:#241f28;
+  border:1px solid #443c4d;border-radius:12px
+}
+.join-guide .join-list>li::before{
+  counter-increment:j;content:counter(j);position:absolute;left:11px;top:10px;
+  width:18px;height:18px;border-radius:50%;background:#4a3f2c;color:#ffd79b;
+  font-size:10px;font-weight:900;display:grid;place-items:center
+}
+.join-guide .join-list>li>b{display:block;font-size:11.5px;font-weight:800;color:#ffd79b;margin-bottom:4px;line-height:1.5}
+.join-guide .join-list>li>p{margin:0;font-size:11px;color:#c3bacb;line-height:1.65}
+.join-guide .join-list code{
+  background:#3b3442;border-radius:5px;padding:1px 5px;color:#ffd79b;font-size:10.5px;
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace
+}
+.join-guide .join-list b code{color:#ffd79b}
 .calls-guide .api-row{margin-bottom:15px}
 
 /* ---------- footer ---------- */
