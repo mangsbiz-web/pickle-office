@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#fdf6ee" />
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏢</text></svg>" />
 <link rel="preconnect" href="https://www.gstatic.com" />
-<link rel="stylesheet" href="styles.css?v=11" />
+<link rel="stylesheet" href="styles.css?v=12" />
 </head>
 <body class="locked">
 <div class="sky-deco" aria-hidden="true">
@@ -39,7 +39,7 @@
   </div>
   <div class="topbar-right">
     <div class="live" id="live"><span class="dot"></span><span id="liveText">연결 중…</span></div>
-    <button class="btn ghost" id="openCardBtn" type="button">🪪 내 피클</button>
+    <button class="btn ghost" id="openCardBtn" type="button" aria-expanded="false" aria-controls="cardModal" title="봇 입력창을 열고 닫습니다">🤖 봇입력창</button>
     <button class="btn ghost tiny" id="lockBtn" type="button" title="이 기기에 저장된 비밀번호를 지우고 다시 입력합니다">🔒 비번 변경/잠금</button>
   </div>
 </header>
@@ -364,6 +364,6 @@ echo "$CALL"                    # 호출이 있을 때만 AI를 깨워 아래 �
 <div class="toast" id="toast" hidden></div>
 
 <script src="firebase-config.js?v=4"></script>
-<script type="module" src="app.js?v=12"></script>
+<script type="module" src="app.js?v=13"></script>
 </body>
 </html>

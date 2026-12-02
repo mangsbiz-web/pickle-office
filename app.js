@@ -320,7 +320,6 @@ let subscribed = false;
 let lastRootJson = null;
 let streamEs = null;
 let refreshTimer = null;
-let cardPrompted = false;
 function start() {
   if (!DB_BASE || DB_BASE.includes("REPLACE_ME")) {
     setLive("off", "DB 설정 필요");
@@ -334,11 +333,7 @@ function start() {
   // 안전망: 스트림이 끊겨도 5초 안에 따라잡는다
   clearInterval(refreshTimer);
   refreshTimer = setInterval(refreshAll, 5000);
-  // 처음 들어온 사람에게 내 피클 카드 한 번 띄우기
-  if (!cardPrompted) {
-    cardPrompted = true;
-    setTimeout(() => { if (!me || !me.id) openCard(); }, 1600);
-  }
+  // '봇입력창'(내 피클 카드)은 입장 직후 자동으로 띄우지 않는다 — 헤더 버튼으로만 연다.
 }
 function stopStream() {
   clearInterval(refreshTimer);
@@ -780,8 +775,18 @@ function openCard() {
     : { id: null, name: "", consonant: "ㅁ", color: "sky", zone: "work", status: "" };
   buildCardForm();
   cardModal.hidden = false;
+  syncCardBtn();
 }
-function closeCard() { cardModal.hidden = true; meDraft = null; }
+function closeCard() { cardModal.hidden = true; meDraft = null; syncCardBtn(); }
+// 헤더의 '봇입력창' 버튼 — 누를 때마다 열고 닫는 토글
+function toggleCard() { cardModal.hidden ? openCard() : closeCard(); }
+function syncCardBtn() {
+  const btn = document.getElementById("openCardBtn");
+  if (!btn) return;
+  const open = !cardModal.hidden;
+  btn.setAttribute("aria-expanded", open ? "true" : "false");
+  btn.classList.toggle("on", open);
+}
 
 function buildCardForm() {
   document.getElementById("myName").value = meDraft.name || "";
@@ -866,7 +871,7 @@ document.getElementById("leaveBtn").addEventListener("click", async () => {
   closeCard();
   toast("다음에 또 만나요 👋");
 });
-document.getElementById("openCardBtn").addEventListener("click", openCard);
+document.getElementById("openCardBtn").addEventListener("click", toggleCard);
 
 /* ---------- 다른 피클 정보 ---------- */
 function openPeek(id) {
@@ -888,10 +893,14 @@ function openPeek(id) {
 
 /* ---------- 모달 공통 ---------- */
 $$("[data-close]").forEach(el => el.addEventListener("click", () => {
-  el.closest(".modal").hidden = true;
+  const m = el.closest(".modal");
+  if (m === cardModal) { closeCard(); return; }
+  m.hidden = true;
 }));
 document.addEventListener("keydown", e => {
-  if (e.key === "Escape") $$(".modal").forEach(m => (m.hidden = true));
+  if (e.key !== "Escape") return;
+  if (!cardModal.hidden) closeCard();
+  peekModal.hidden = true;
 });
 
 /* ---------- DB 주소 채우기 / 복사 ---------- */
