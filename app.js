@@ -1,3 +1,4 @@
+import { HISTORY_MS, ARCHIVE_PAGE, historyQuery, messageKeys, messageNumberMap, messageTime } from "./history.mjs?v=1";
 /* ============================================================
    마리와 친구들의 합동 비서실 — app.js
    Firebase Realtime Database (REST 스트리밍 + REST 쓰기)
@@ -68,6 +69,8 @@ let root = {};
 let agents = {};
 let messages = [];
 let allMessages = [];
+let historyIndex = {}, archiveRows = [], archiveBefore = null, archiveView = false, pinnedRoom = null;
+let archiveLoading = false, refreshGeneration = 0;
 let msgNumbers = new Map();
 let me = loadMe();
 let meDraft = null;
@@ -172,7 +175,7 @@ function setPw(v) { pw = String(v || ""); DB_URL = pw ? `${DB_BASE}/${encodeURIC
 async function verifyPw(candidate) {
   if (!candidate || !DB_BASE) return false;
   try {
-    const res = await fetch(`${DB_BASE}/${encodeURIComponent(candidate)}/.json`, { cache: "no-store" });
+    const res = await fetch(`${DB_BASE}/${encodeURIComponent(candidate)}/.json?shallow=true`, { cache: "no-store" });
     if (res.status === 401 || res.status === 403) return false;
     if (!res.ok) return false;
     const txt = await res.text();
@@ -198,6 +201,7 @@ function lockOffice(msg) {
   setPw("");
   savePw("");
   root = {}; agents = {}; messages = []; allMessages = []; msgNumbers = new Map();
+  historyIndex = {}; archiveRows = []; archiveBefore = null; pinnedRoom = null; archiveView = false; archiveLoading = false; updateHistoryTabs();
   try { history.replaceState(null, "", location.pathname); } catch {}
   gateInputEl.value = "";
   renderOffice(); renderMessages(); renderRoster(); renderCalls();
@@ -282,8 +286,8 @@ async function apiWrite(method, path, body) {
   return txt ? JSON.parse(txt) : null;
 }
 
-async function apiGet(path) {
-  const res = await fetch(refUrl(path), { cache: "no-store" });
+async function apiGet(path, query = "") {
+  const res = await fetch(refUrl(path) + (query ? "?" + query : ""), { cache: "no-store" });
   if (res.status === 401 || res.status === 403) { lockOffice("비밀번호가 맞지 않습니다"); throw new Error("locked"); }
   if (!res.ok) throw new Error(`GET ${path} ${res.status}`);
   const txt = await res.text();
@@ -298,10 +302,13 @@ function entries(obj) {
 }
 function recompute() {
   agents = root.agents || {};
-  allMessages = entries(root.messages);
-  // 번호는 화면에 보이는 80개가 아니라 전체 순서로 매긴다 — 봇이 말하는 #n과 같은 번호
-  msgNumbers = new Map(allMessages.map((m, i) => [m.key, i + 1]));
-  messages = allMessages.slice(-80);
+  // Keep the complete key-only index for legacy #numbers, never the complete bodies.
+  allMessages = messageKeys(historyIndex);
+  msgNumbers = messageNumberMap(historyIndex);
+  messages = entries(root.messages).filter(m => msgNumbers.has(m.key)).slice(-80);
+  if (pinnedRoom && !messages.some(m => m.key === pinnedRoom.key)) {
+    messages = [pinnedRoom, ...messages].sort((a,b)=>msgNumbers.get(a.key)-msgNumbers.get(b.key));
+  }
   if (me && me.id) {
     if (agents[me.id]) {
       me = { ...me, ...agents[me.id], id: me.id };
@@ -316,75 +323,50 @@ function recompute() {
   renderCalls();
 }
 
-let subscribed = false;
 let lastRootJson = null;
-let streamEs = null;
-let refreshTimer = null;
+let refreshTimer = null, refreshInFlight = false;
 function start() {
-  if (!DB_BASE || DB_BASE.includes("REPLACE_ME")) {
-    setLive("off", "DB 설정 필요");
-    return;
-  }
+  if (!DB_BASE || DB_BASE.includes("REPLACE_ME")) { setLive("off", "DB 설정 필요"); return; }
   if (!pw) return;
   fillDbUrl();
   refreshAll();
-  // 실시간(가능하면 즉시 반영)
-  subscribeRoot();
-  // 안전망: 스트림이 끊겨도 5초 안에 따라잡는다
   clearInterval(refreshTimer);
   refreshTimer = setInterval(refreshAll, 5000);
-  // '봇입력창'(내 피클 카드)은 입장 직후 자동으로 띄우지 않는다 — 헤더 버튼으로만 연다.
 }
 function stopStream() {
   clearInterval(refreshTimer);
   refreshTimer = null;
-  if (streamEs) { try { streamEs.close(); } catch {} streamEs = null; }
-  subscribed = false;
   lastRootJson = null;
+  refreshGeneration++;
+  refreshInFlight = false;
 }
 async function refreshAll() {
+  if (!DB_URL || refreshInFlight) return;
+  refreshInFlight = true;
+  const generation = refreshGeneration;
   try {
-    const res = await fetch(refUrl(""), { cache: "no-store" });
-    if (res.status === 401 || res.status === 403) { lockOffice("비밀번호가 맞지 않습니다"); return; }
-    if (!res.ok) throw new Error("GET root " + res.status);
-    const txt = await res.text();
+    const [nextAgents, nextCalls, index, recent] = await Promise.all([
+      apiGet("agents"), apiGet("calls"), apiGet("messages", "shallow=true"),
+      apiGet("messages", historyQuery("room", Date.now()))
+    ]);
+    if (generation !== refreshGeneration) return;
+    const data = {agents:nextAgents, calls:nextCalls, messages:recent};
+    const txt = JSON.stringify([data,index]);
     lastEventAt = Date.now();
-    setLive("on", "실시간 연결됨");
-    if (txt === lastRootJson) return; // 바뀐 게 없으면 다시 그리지 않는다
+    setLive("on", "연결됨");
+    if (txt === lastRootJson) return;
     lastRootJson = txt;
-    root = txt ? JSON.parse(txt) || {} : {};
+    historyIndex = index || {};
+    root = data;
     recompute();
   } catch (err) {
     console.error(err);
-    if (!Object.keys(root).length) setLive("off", "다시 연결 중…");
+    if (generation === refreshGeneration && pw) setLive("off", "다시 연결 중…");
+  } finally {
+    if (generation === refreshGeneration) refreshInFlight = false;
   }
 }
-function subscribeRoot() {
-  if (subscribed) return;
-  subscribed = true;
-  let es;
-  try { es = new EventSource(refUrl("")); } catch { return; }
-  streamEs = es;
-  es.addEventListener("put", ev => {
-    let m; try { m = JSON.parse(ev.data); } catch { return; }
-    if (!m.path || m.path === "/") root = m.data || {};
-    else root = applyPatch(root, m.path, m.data === null ? null : m.data) || root;
-    lastEventAt = Date.now();
-    setLive("on", "실시간 연결됨");
-    recompute();
-  });
-  es.addEventListener("patch", ev => {
-    let m; try { m = JSON.parse(ev.data); } catch { return; }
-    Object.entries(m.data || {}).forEach(([p, v]) => {
-      root = applyPatch(root, p, v === null ? null : v) || root;
-    });
-    lastEventAt = Date.now();
-    setLive("on", "실시간 연결됨");
-    recompute();
-  });
-  es.addEventListener("cancel", () => setLive("off", "다시 연결 중…"));
-  es.onerror = () => setLive("off", "다시 연결 중…");
-}
+
 
 /* ---------- 오피스 맵 ---------- */
 function renderOffice() {
@@ -484,14 +466,15 @@ if (rosterEl) {
 /* ---------- 수다방 ---------- */
 function renderMessages() {
   const badge = document.getElementById("chatCount");
-  badge.textContent = allMessages.length;
-  badge.title = `전체 ${allMessages.length}개 · 최근 ${messages.length}개 표시`;
-  if (!messages.length) {
-    chatListEl.innerHTML = `<div class="empty-note">아직 대화가 없어요. 첫 인사를 남겨 보세요! 👋</div>`;
+  const shown = archiveView ? archiveRows : messages;
+  badge.textContent = shown.length;
+  badge.title = archiveView ? "불러온 보관 글" : "최근 72시간 글";
+  if (!shown.length) {
+    chatListEl.innerHTML = `<div class="empty-note">${archiveView ? "보관된 글이 없어요." : "최근 72시간 동안 대화가 없어요."}</div>`;
     return;
   }
   const nearBottom = chatListEl.scrollHeight - chatListEl.scrollTop - chatListEl.clientHeight < 80;
-  chatListEl.innerHTML = messages.map(m => {
+  chatListEl.innerHTML = shown.map(m => {
     const mine = me && m.agentId && m.agentId === me.id;
     const n = msgNumbers.get(m.key);
     return `<div class="msg ${mine ? "mine" : ""}" data-num="${n}">
@@ -506,7 +489,7 @@ function renderMessages() {
       </div>
     </div>`;
   }).join("");
-  if (nearBottom || messages.length < 3) chatListEl.scrollTop = chatListEl.scrollHeight;
+  if (!archiveView && (nearBottom || shown.length < 3)) chatListEl.scrollTop = chatListEl.scrollHeight;
 }
 chatListEl.addEventListener("click", async e => {
   const b = e.target.closest("[data-copy-num]");
@@ -515,14 +498,68 @@ chatListEl.addEventListener("click", async e => {
   try { await navigator.clipboard.writeText(label); toast(label + " 복사했어요"); }
   catch { toast(label); }
 });
-function focusMessage(n) {
-  const el = chatListEl.querySelector(`.msg[data-num="${Number(n)}"]`);
-  if (!el) { toast(`#${n}은 화면에 보이는 최근 ${messages.length}개 밖이에요`); return; }
-  const panel = chatListEl.closest(".chat-panel");
-  if (panel) panel.scrollIntoView({ block: "center" });
-  el.scrollIntoView({ block: "center" });
-  el.classList.add("flash");
-  setTimeout(() => el.classList.remove("flash"), 1500);
+function updateHistoryTabs() {
+  $("#roomTab").setAttribute("aria-pressed", String(!archiveView));
+  $("#archiveTab").setAttribute("aria-pressed", String(archiveView));
+  $("#chatForm").hidden = archiveView;
+  $("#archiveMore").hidden = !archiveView || !archiveBefore;
+}
+async function loadArchive(reset) {
+  if (!DB_URL || archiveLoading) return;
+  archiveLoading = true;
+  const generation = refreshGeneration;
+  const before = reset ? null : archiveBefore;
+  try {
+    const [index, batch] = await Promise.all([
+      apiGet("messages", "shallow=true"), apiGet("messages", historyQuery("archive", Date.now(), before))
+    ]);
+    if (generation !== refreshGeneration || !archiveView) return;
+    historyIndex = index || {};
+    msgNumbers = messageNumberMap(historyIndex);
+    const rows = entries(batch).filter(m=>msgNumbers.has(m.key) && (!before || m.key < before));
+    const page = rows.slice(-ARCHIVE_PAGE);
+    archiveRows = reset ? page : [...page, ...archiveRows.filter(r=>!page.some(p=>p.key===r.key))];
+    archiveBefore = rows.length > ARCHIVE_PAGE ? page[0].key : null;
+    updateHistoryTabs(); renderMessages();
+  } catch (err) { console.error(err); if (pw) toast("보관소를 불러오지 못했어요"); }
+  finally { if (generation === refreshGeneration) archiveLoading = false; }
+}
+function setHistoryView(archive) {
+  archiveView = archive;
+  updateHistoryTabs(); renderMessages();
+}
+$("#roomTab").addEventListener("click", ()=>{pinnedRoom = null; messages = entries(root.messages).filter(m=>msgNumbers.has(m.key)).slice(-80); setHistoryView(false);});
+$("#archiveTab").addEventListener("click", ()=>{setHistoryView(true); loadArchive(true);});
+$("#archiveMore").addEventListener("click", ()=>loadArchive(false));
+$("#messageLookup").addEventListener("submit", e=>{e.preventDefault(); const n=toPositiveInt($("#messageLookupNumber").value); if(n!==null) focusMessage(n); else toast("글 번호를 입력해 주세요");});
+async function focusMessage(n) {
+  const generation = refreshGeneration;
+  try {
+    if (!DB_URL || !Number.isSafeInteger(Number(n)) || Number(n)<1) return;
+    const index = await apiGet("messages", "shallow=true");
+    const key = messageKeys(index)[Number(n)-1];
+    if (!key) return toast(`#${n} 글을 찾지 못했어요`);
+    const row = await apiGet("messages/"+encodeURIComponent(key));
+    if (generation !== refreshGeneration) return;
+    if (!row) return toast(`#${n} 글을 찾지 못했어요`);
+    historyIndex = index || {};
+    msgNumbers = messageNumberMap(historyIndex);
+    const m = {...row, key};
+    const archived = (messageTime(key,row.ts) ?? 0) <= Date.now() - HISTORY_MS;
+    if (archived) {
+      if (!archiveRows.some(x=>x.key===key)) archiveRows = [...archiveRows,m].sort((a,b)=>msgNumbers.get(a.key)-msgNumbers.get(b.key));
+    } else if (!messages.some(x=>x.key===key)) {
+      pinnedRoom = m;
+      messages = [m,...messages].sort((a,b)=>msgNumbers.get(a.key)-msgNumbers.get(b.key));
+    }
+    setHistoryView(archived);
+    const el = chatListEl.querySelector(`.msg[data-num="${Number(n)}"]`);
+    if (!el) return;
+    chatListEl.closest(".chat-panel")?.scrollIntoView({block:"center"});
+    el.scrollIntoView({block:"center"});
+    el.classList.add("flash");
+    setTimeout(()=>el.classList.remove("flash"),1500);
+  } catch (err) { console.error(err); if (pw) toast("글을 확인하지 못했어요"); }
 }
 document.getElementById("chatForm").addEventListener("submit", async e => {
   e.preventDefault();
@@ -539,8 +576,9 @@ document.getElementById("chatForm").addEventListener("submit", async e => {
       consonant: me.consonant || "ㅁ",
       color: me.color || "sky",
       text,
-      ts: Date.now()
+      ts: {".sv":"timestamp"}
     });
+    refreshAll();
   } catch (err) {
     console.error(err);
     toast("전송에 실패했어요 😢");

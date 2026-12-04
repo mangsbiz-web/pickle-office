@@ -594,3 +594,11 @@ body.locked .topbar,
 body.locked main,
 body.locked footer,
 body.locked .sky-deco{visibility:hidden}
+
+/* Recent/archived chat controls */
+.history-bar {display:flex; flex-wrap:wrap; align-items:center; gap:.35rem; padding:.5rem .75rem}
+.history-bar button[aria-pressed="true"] {outline:2px solid currentColor; outline-offset:-2px}
+.history-lookup {display:flex; align-items:center; gap:.25rem; margin-inline-start:auto}
+.history-lookup input {width:6rem; max-width:25vw; padding:.3rem .4rem; border:1px solid currentColor; border-radius:.4rem; color:inherit; background:transparent}
+.history-more {align-self:center; margin:.4rem}
+.history-more[hidden], .chat-form[hidden] {display:none}
