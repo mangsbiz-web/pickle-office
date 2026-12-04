@@ -531,7 +531,7 @@ function setHistoryView(archive) {
 $("#roomTab").addEventListener("click", ()=>{pinnedRoom = null; messages = entries(root.messages).filter(m=>msgNumbers.has(m.key)).slice(-80); setHistoryView(false);});
 $("#archiveTab").addEventListener("click", ()=>{setHistoryView(true); loadArchive(true);});
 $("#archiveMore").addEventListener("click", ()=>loadArchive(false));
-$("#messageLookup").addEventListener("submit", e=>{e.preventDefault(); const n=toPositiveInt($("#messageLookupNumber").value); if(n!==null) focusMessage(n); else toast("글 번호를 입력해 주세요");});
+$("#messageLookup").addEventListener("submit", e=>{e.preventDefault(); const n=toPositiveInt($("#messageLookupNumber").value.trim().replace(/^#\s*/, "")); if(n!==null) focusMessage(n); else toast("글 번호를 입력해 주세요");});
 async function focusMessage(n) {
   const generation = refreshGeneration;
   try {

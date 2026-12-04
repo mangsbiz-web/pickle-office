@@ -2,7 +2,7 @@ const {chromium}=require("playwright");
 const assert=require("node:assert/strict");
 (async()=>{
 const {pushBoundary,HISTORY_MS}=await import('../history.mjs');
-const browser=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});
+const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined,args:['--no-sandbox']});
 const page=await browser.newPage({viewport:{width:380,height:850}});
 const errors=[], requests=[];
 page.on("pageerror",e=>errors.push(e.message));
