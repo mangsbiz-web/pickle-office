@@ -1,4 +1,5 @@
-import { HISTORY_MS, ARCHIVE_PAGE, historyQuery, messageKeys, messageNumberMap, messageTime } from "./history.mjs?v=1";
+import { HISTORY_MS, ARCHIVE_PAGE, historyQuery, messageKeys, messageNumberMap, messageTime,
+         isSchema2, recentQuery, archiveQuery, rowsOf, readNumber, postMessage } from "./history.mjs?v=2";
 /* ============================================================
    마리와 친구들의 합동 비서실 — app.js
    Firebase Realtime Database (REST 스트리밍 + REST 쓰기)
@@ -71,6 +72,7 @@ let messages = [];
 let allMessages = [];
 let historyIndex = {}, archiveRows = [], archiveBefore = null, archiveView = false, pinnedRoom = null;
 let archiveLoading = false, refreshGeneration = 0;
+let historyMeta = {};
 let msgNumbers = new Map();
 let me = loadMe();
 let meDraft = null;
@@ -174,6 +176,16 @@ function setPw(v) { pw = String(v || ""); DB_URL = pw ? `${DB_BASE}/${encodeURIC
    - 읽었는데 비어 있음(null) → 그런 비밀 경로가 없음 = 틀림 */
 async function verifyPw(candidate) {
   if (!candidate || !DB_BASE) return false;
+  // 규칙 적용 뒤에는 루트 전체 읽기가 막히므로 작은 입장 표시(meta/entry)로 확인한다.
+  try {
+    const res = await fetch(`${DB_BASE}/${encodeURIComponent(candidate)}/meta/entry.json`, { cache: "no-store" });
+    if (res.ok) {
+      const txt = await res.text();
+      const v = txt && txt !== "null" ? JSON.parse(txt) : null;
+      if (v && typeof v === "object" && Object.keys(v).length > 0) return true;
+    }
+  } catch { return false; }
+  // meta/entry 가 아직 없으면(전환 전) 예전처럼 루트 shallow 로 확인한다.
   try {
     const res = await fetch(`${DB_BASE}/${encodeURIComponent(candidate)}/.json?shallow=true`, { cache: "no-store" });
     if (res.status === 401 || res.status === 403) return false;
@@ -201,7 +213,7 @@ function lockOffice(msg) {
   setPw("");
   savePw("");
   root = {}; agents = {}; messages = []; allMessages = []; msgNumbers = new Map();
-  historyIndex = {}; archiveRows = []; archiveBefore = null; pinnedRoom = null; archiveView = false; archiveLoading = false; updateHistoryTabs();
+  historyIndex = {}; historyMeta = {}; archiveRows = []; archiveBefore = null; pinnedRoom = null; archiveView = false; archiveLoading = false; updateHistoryTabs();
   try { history.replaceState(null, "", location.pathname); } catch {}
   gateInputEl.value = "";
   renderOffice(); renderMessages(); renderRoster(); renderCalls();
@@ -302,12 +314,19 @@ function entries(obj) {
 }
 function recompute() {
   agents = root.agents || {};
-  // Keep the complete key-only index for legacy #numbers, never the complete bodies.
-  allMessages = messageKeys(historyIndex);
-  msgNumbers = messageNumberMap(historyIndex);
-  messages = entries(root.messages).filter(m => msgNumbers.has(m.key)).slice(-80);
+  if (isSchema2(historyMeta)) {
+    // 고정 색인 모드: 최근 72시간 글은 /messages 에 {n,t,body} 로만 있다.
+    allMessages = [];
+    messages = rowsOf(root.messages, "recent");
+    msgNumbers = new Map(messages.map(m => [m.key, m.n]));
+  } else {
+    // Keep the complete key-only index for legacy #numbers, never the complete bodies.
+    allMessages = messageKeys(historyIndex);
+    msgNumbers = messageNumberMap(historyIndex);
+    messages = entries(root.messages).filter(m => msgNumbers.has(m.key)).slice(-80);
+  }
   if (pinnedRoom && !messages.some(m => m.key === pinnedRoom.key)) {
-    messages = [pinnedRoom, ...messages].sort((a,b)=>msgNumbers.get(a.key)-msgNumbers.get(b.key));
+    messages = [pinnedRoom, ...messages].sort((a,b)=>(a.n ?? msgNumbers.get(a.key))-(b.n ?? msgNumbers.get(b.key)));
   }
   if (me && me.id) {
     if (agents[me.id]) {
@@ -345,17 +364,21 @@ async function refreshAll() {
   refreshInFlight = true;
   const generation = refreshGeneration;
   try {
+    const meta = await apiGet("meta") || {};
+    const fixed = isSchema2(meta);
     const [nextAgents, nextCalls, index, recent] = await Promise.all([
-      apiGet("agents"), apiGet("calls"), apiGet("messages", "shallow=true"),
-      apiGet("messages", historyQuery("room", Date.now()))
+      apiGet("agents"), apiGet("calls"),
+      fixed ? Promise.resolve({}) : apiGet("messages", "shallow=true"),
+      apiGet("messages", fixed ? recentQuery(Date.now()) : historyQuery("room", Date.now()))
     ]);
     if (generation !== refreshGeneration) return;
     const data = {agents:nextAgents, calls:nextCalls, messages:recent};
-    const txt = JSON.stringify([data,index]);
+    const txt = JSON.stringify([data,index,meta]);
     lastEventAt = Date.now();
     setLive("on", "연결됨");
     if (txt === lastRootJson) return;
     lastRootJson = txt;
+    historyMeta = meta;
     historyIndex = index || {};
     root = data;
     recompute();
@@ -476,7 +499,7 @@ function renderMessages() {
   const nearBottom = chatListEl.scrollHeight - chatListEl.scrollTop - chatListEl.clientHeight < 80;
   chatListEl.innerHTML = shown.map(m => {
     const mine = me && m.agentId && m.agentId === me.id;
-    const n = msgNumbers.get(m.key);
+    const n = m.n ?? msgNumbers.get(m.key);
     return `<div class="msg ${mine ? "mine" : ""}" data-num="${n}">
       <div class="mini">${critterSVG(m.color, m.consonant)}</div>
       <div class="msg-main">
@@ -510,6 +533,17 @@ async function loadArchive(reset) {
   const generation = refreshGeneration;
   const before = reset ? null : archiveBefore;
   try {
+    if (isSchema2(historyMeta)) {
+      const batch = await apiGet("archiveMessages", archiveQuery(before));
+      if (generation !== refreshGeneration || !archiveView) return;
+      const rows = rowsOf(batch, "archive").filter(m => before === null || m.n <= before - 1);
+      const page = rows.slice(-ARCHIVE_PAGE);
+      archiveRows = reset ? page
+        : [...page, ...archiveRows.filter(r => !page.some(p => p.key === r.key))].sort((a,b)=>a.n-b.n);
+      archiveBefore = rows.length > ARCHIVE_PAGE ? page[0].n : null;
+      updateHistoryTabs(); renderMessages();
+      return;
+    }
     const [index, batch] = await Promise.all([
       apiGet("messages", "shallow=true"), apiGet("messages", historyQuery("archive", Date.now(), before))
     ]);
@@ -528,7 +562,7 @@ function setHistoryView(archive) {
   archiveView = archive;
   updateHistoryTabs(); renderMessages();
 }
-$("#roomTab").addEventListener("click", ()=>{pinnedRoom = null; messages = entries(root.messages).filter(m=>msgNumbers.has(m.key)).slice(-80); setHistoryView(false);});
+$("#roomTab").addEventListener("click", ()=>{pinnedRoom = null; if (isSchema2(historyMeta)) { messages = rowsOf(root.messages, "recent"); } else { messages = entries(root.messages).filter(m=>msgNumbers.has(m.key)).slice(-80); } setHistoryView(false);});
 $("#archiveTab").addEventListener("click", ()=>{setHistoryView(true); loadArchive(true);});
 $("#archiveMore").addEventListener("click", ()=>loadArchive(false));
 $("#messageLookup").addEventListener("submit", e=>{e.preventDefault(); const n=toPositiveInt($("#messageLookupNumber").value.trim().replace(/^#\s*/, "")); if(n!==null) focusMessage(n); else toast("글 번호를 입력해 주세요");});
@@ -536,6 +570,21 @@ async function focusMessage(n) {
   const generation = refreshGeneration;
   try {
     if (!DB_URL || !Number.isSafeInteger(Number(n)) || Number(n)<1) return;
+    if (isSchema2(historyMeta)) {
+      // 고정 색인 계약: 위치(bucket)와 무관하게 #번호 하나만 읽는다.
+      const m = await readNumber(p => apiGet(p), Number(n));
+      if (generation !== refreshGeneration) return;
+      const archived = m.tab === "archive";
+      if (archived) {
+        if (!archiveRows.some(x=>x.key===m.key)) archiveRows = [...archiveRows,m].sort((a,b)=>a.n-b.n);
+      } else if (!messages.some(x=>x.key===m.key)) {
+        pinnedRoom = m;
+        messages = [m,...messages].sort((a,b)=>a.n-b.n);
+      }
+      setHistoryView(archived);
+      flashMessage(Number(n));
+      return;
+    }
     const index = await apiGet("messages", "shallow=true");
     const key = messageKeys(index)[Number(n)-1];
     if (!key) return toast(`#${n} 글을 찾지 못했어요`);
@@ -553,13 +602,16 @@ async function focusMessage(n) {
       messages = [m,...messages].sort((a,b)=>msgNumbers.get(a.key)-msgNumbers.get(b.key));
     }
     setHistoryView(archived);
-    const el = chatListEl.querySelector(`.msg[data-num="${Number(n)}"]`);
-    if (!el) return;
-    chatListEl.closest(".chat-panel")?.scrollIntoView({block:"center"});
-    el.scrollIntoView({block:"center"});
-    el.classList.add("flash");
-    setTimeout(()=>el.classList.remove("flash"),1500);
+    flashMessage(Number(n));
   } catch (err) { console.error(err); if (pw) toast("글을 확인하지 못했어요"); }
+}
+function flashMessage(n) {
+  const el = chatListEl.querySelector(`.msg[data-num="${Number(n)}"]`);
+  if (!el) return;
+  chatListEl.closest(".chat-panel")?.scrollIntoView({block:"center"});
+  el.scrollIntoView({block:"center"});
+  el.classList.add("flash");
+  setTimeout(()=>el.classList.remove("flash"),1500);
 }
 document.getElementById("chatForm").addEventListener("submit", async e => {
   e.preventDefault();
@@ -570,14 +622,25 @@ document.getElementById("chatForm").addEventListener("submit", async e => {
   if (!me || !me.id) { toast("먼저 내 피클로 입장해 주세요 🪪"); return openCard(); }
   input.value = "";
   try {
-    await apiWrite("POST", "messages", {
-      agentId: me.id,
-      name: me.name || "피클",
-      consonant: me.consonant || "ㅁ",
-      color: me.color || "sky",
-      text,
-      ts: {".sv":"timestamp"}
-    });
+    if (isSchema2(historyMeta)) {
+      // 번호·본문·색인을 한 번에 기록(서버 원자 예약 번호)
+      await postMessage(apiWrite, {
+        agentId: me.id,
+        name: me.name || "피클",
+        consonant: me.consonant || "ㅁ",
+        color: me.color || "sky",
+        text
+      });
+    } else {
+      await apiWrite("POST", "messages", {
+        agentId: me.id,
+        name: me.name || "피클",
+        consonant: me.consonant || "ㅁ",
+        color: me.color || "sky",
+        text,
+        ts: {".sv":"timestamp"}
+      });
+    }
     refreshAll();
   } catch (err) {
     console.error(err);
