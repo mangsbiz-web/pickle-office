@@ -82,6 +82,25 @@ test("새 글: nextNum 원자 예약 + 번호·본문·색인 동시 기록", as
   assert.equal(writes.at(-1)[0], "DELETE");
 });
 
+test("쓰기 실패는 같은 키·같은 번호로만 재시도한다", async () => {
+  let patches = 0;
+  const bodies = [];
+  const write = async (method, path, body) => {
+    if (method === "PATCH" && path === "meta") return {nextNum: 121};
+    if (method === "PATCH" && path === "") {
+      patches += 1;
+      bodies.push(JSON.stringify(body));
+      if (patches === 1) throw new Error("network");
+      return body;
+    }
+    return null;
+  };
+  const res = await postMessage(write, {name: "마리", text: "재시도"}, {now, retries: 1});
+  assert.equal(res.n, 120);
+  assert.equal(patches, 2);
+  assert.equal(bodies[0], bodies[1]);
+});
+
 test("schema 판정은 2 이상만 고정 색인", () => {
   assert.equal(isSchema2({}), false);
   assert.equal(isSchema2({historySchema: 1}), false);

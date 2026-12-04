@@ -111,18 +111,20 @@ export async function reserveNumber(write) {
 }
 
 /* 새 글 쓰기(schema 2): 번호·본문·색인을 한 번의 멀티패스 PATCH 로 기록한다.
-   같은 키·같은 번호로 재시도할 수 있고, 번호를 다시 발급하지 않는다. */
+   번호를 한 번 예약하고, 실패하면 같은 키·같은 번호·같은 본문으로 그대로 다시 보낸다
+   (멀티패스는 원자적이라 재전송이 중복 글을 만들지 않는다). */
 export async function postMessage(write, payload, {now = Date.now(), retries = 2} = {}) {
+  const n = await reserveNumber(write);
+  const key = newMessageKey(now);
+  const paths = {
+    ["messages/" + key]: {n, t: now, body: {...payload, ts: payload.ts ?? now}},
+    ["msgIndex/" + n]: {key, bucket: "recent", createdAt: now},
+    ["meta/pending/" + key]: {n, t: now}
+  };
   let lastError = null;
   for (let attempt = 0; attempt <= retries; attempt++) {
-    const n = await reserveNumber(write);
-    const key = newMessageKey(now);
     try {
-      await write("PATCH", "", {
-        ["messages/" + key]: {n, t: now, body: {...payload, ts: payload.ts ?? now}},
-        ["msgIndex/" + n]: {key, bucket: "recent", createdAt: now},
-        ["meta/pending/" + key]: {n, t: now}
-      });
+      await write("PATCH", "", paths);
       try { await write("DELETE", "meta/pending/" + key); } catch {}
       return {key, n, t: now};
     } catch (err) { lastError = err; }
