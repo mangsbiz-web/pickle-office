@@ -89,7 +89,7 @@ export async function readNumber(get, n) {
   if (first) return first;
   // 이동 중이었을 수 있다 → 색인만 1회 다시 본다
   const b = await ref();
-  if (!b || b.key !== a.key || Number(b.createdAt) !== Number(a.createdAt) || b.bucket === a.bucket) throw new Error("Missing #" + want);
+  if (!b || b.key !== a.key || Number(b.createdAt) !== Number(a.createdAt) || b.bucket === a.bucket) throw new Error("Unverified #" + want);
   const second = await read(b);
   if (!second) throw new Error("Missing #" + want);
   return second;

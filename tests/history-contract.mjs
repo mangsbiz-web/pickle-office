@@ -58,8 +58,8 @@ test("readNumber: key/createdAt 이 바뀐 색인은 신뢰하지 않는다", as
   let reads = 0;
   const get = async p => {
     if (p === "msgIndex/5") { reads += 1; return reads === 1
-      ? {bucket: "recent", key: "-P8AAAAAAAAAAAAAAAA", createdAt: 1}
-      : {bucket: "archive", key: "-P8BBBBBBBBBBBBBBBB", createdAt: 1}; }
+      ? {bucket: "recent", key: "-P8AAAAAAAAAAAAAAAAA", createdAt: 1}
+      : {bucket: "archive", key: "-P8BBBBBBBBBBBBBBBBB", createdAt: 1}; }
     return null;
   };
   await assert.rejects(() => readNumber(get, 5), /Unverified #5/);
