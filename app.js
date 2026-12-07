@@ -7,12 +7,9 @@ import { HISTORY_MS, ARCHIVE_PAGE, historyQuery, messageKeys, messageNumberMap, 
    ============================================================ */
 
 /* ---------- 상수 ---------- */
-const ZONES = [
-  { id: "meeting", name: "회의실", emoji: "🗓️", prop: "🪑" },
-  { id: "work", name: "작업실", emoji: "💻", prop: "🖥️" },
-  { id: "lounge", name: "라운지", emoji: "🛋️", prop: "🪴" },
-  { id: "coffee", name: "커피 코너", emoji: "☕", prop: "☕" }
-];
+/* 구역은 라운지 하나뿐입니다 — 작업실·회의실·커피 코너는 없앴고,
+   일할 때도 따로 이동하지 않고 라운지에 그대로 있습니다. */
+const LOUNGE = { id: "lounge", name: "라운지", emoji: "🛋️", prop: "🪴" };
 const CONSONANTS = ["ㄱ","ㄴ","ㄷ","ㄹ","ㅁ","ㅂ","ㅅ","ㅇ","ㅈ","ㅊ","ㅋ","ㅌ","ㅍ","ㅎ"];
 const COLORS = {
   sky:   { base: "#7cc4f2", light: "#b8e4fb", deep: "#4f9dd4" },
@@ -272,7 +269,7 @@ document.body.classList.add("locked");
    ============================================================ */
 function refUrl(path) { return path ? `${DB_URL}/${path}.json` : `${DB_URL}/.json`; }
 
-/* patch 이벤트 병합: path 예) "/abc123/zone" */
+/* patch 이벤트 병합: path 예) "/abc123/status" */
 function applyPatch(state, pathStr, val) {
   const parts = String(pathStr || "/").split("/").filter(Boolean);
   if (!parts.length) return val === null ? {} : val;
@@ -391,23 +388,20 @@ async function refreshAll() {
 }
 
 
-/* ---------- 오피스 맵 ---------- */
+/* ---------- 오피스 맵: 라운지 한 칸 ---------- */
 function renderOffice() {
   const list = Object.entries(agents).map(([id, a]) => ({ id, ...a }));
-  officeEl.innerHTML = ZONES.map(z => {
-    const here = list.filter(a => (a.zone || "work") === z.id);
-    here.sort((a, b) => (a.ts || 0) - (b.ts || 0));
-    return `<section class="room ${z.id}">
+  list.sort((a, b) => (a.ts || 0) - (b.ts || 0));
+  officeEl.innerHTML = `<section class="room ${LOUNGE.id}">
       <div class="room-head">
-        <span class="emo">${z.emoji}</span><span>${z.name}</span>
-        <span class="count">${here.length}</span>
+        <span class="emo">${LOUNGE.emoji}</span><span>${LOUNGE.name}</span>
+        <span class="count">${list.length}</span>
       </div>
-      <span class="room-prop" aria-hidden="true">${z.prop}</span>
+      <span class="room-prop" aria-hidden="true">${LOUNGE.prop}</span>
       <div class="room-floor">
-        ${here.length ? here.map(a => critterSlot(a)).join("") : `<div class="room-empty">아직 아무도 없어요 · ${z.name}</div>`}
+        ${list.length ? list.map(a => critterSlot(a)).join("") : `<div class="room-empty">아직 아무도 없어요 · ${LOUNGE.name}</div>`}
       </div>
     </section>`;
-  }).join("");
 }
 function critterSlot(a) {
   const isMe = me && me.id === a.id;
@@ -440,7 +434,6 @@ function rosterMembers() {
       id,
       name: String(a.name || "피클").trim(),
       kind: agentKind(a),
-      zone: a.zone || "work",
       color: a.color,
       consonant: a.consonant
     }))
@@ -463,15 +456,11 @@ function renderRoster() {
       </header>
       <p class="roster-desc">${info.desc}</p>
       <div class="roster-list">
-        ${here.length ? here.map(m => {
-          const zone = ZONES.find(z => z.id === m.zone);
-          return `<button type="button" class="member" data-member="${esc(m.id)}" title="${esc(m.name)} · ${esc(info.label)}">
+        ${here.length ? here.map(m => `<button type="button" class="member" data-member="${esc(m.id)}" title="${esc(m.name)} · ${esc(info.label)}">
             <span class="mini">${critterSVG(m.color, m.consonant)}</span>
             <span class="m-name">${esc(m.name)}</span>
             <span class="m-tag">${info.tag}</span>
-            ${zone ? `<span class="m-zone">${zone.emoji} ${zone.name}</span>` : ""}
-          </button>`;
-        }).join("") : `<span class="roster-empty">아직 없어요</span>`}
+          </button>`).join("") : `<span class="roster-empty">아직 없어요</span>`}
       </div>
     </section>`;
   };
@@ -658,7 +647,6 @@ function botCards() {
     .map(([id, a]) => ({
       id,
       name: String(a.name || "피클").trim(),
-      zone: a.zone || "work",
       color: a.color,
       consonant: a.consonant,
       kind: agentKind(a)
@@ -766,14 +754,12 @@ function renderCalls() {
     const list = callsOf(b.name);
     const shown = list.slice(0, MAX_CALLS);
     const full = list.length >= MAX_CALLS;
-    const zone = ZONES.find(z => z.id === b.zone);
     const slots = [];
     for (let i = 0; i < MAX_CALLS; i++) slots.push(slotHTML(b.name, i, shown[i]));
     return `<article class="bot-card ${full ? "full" : ""}">
       <header class="bot-top">
         <div class="mini">${critterSVG(b.color, b.consonant)}</div>
         <span class="bot-name">${esc(b.name)}</span>
-        <span class="bot-zone">${zone ? zone.emoji + " " + zone.name : ""}</span>
         <span class="bot-cap">${Math.min(list.length, MAX_CALLS)}/${MAX_CALLS}</span>
         <button class="btn tiny call-pick" type="button" data-pick="${esc(b.name)}">이 봇 부르기</button>
       </header>
@@ -873,7 +859,7 @@ const peekModal = document.getElementById("peekModal");
 function openCard() {
   meDraft = me && me.id
     ? { ...me }
-    : { id: null, name: "", consonant: "ㅁ", color: "sky", zone: "work", status: "" };
+    : { id: null, name: "", consonant: "ㅁ", color: "sky", status: "" };
   buildCardForm();
   cardModal.hidden = false;
   syncCardBtn();
@@ -893,8 +879,6 @@ function syncCardBtn() {
 function buildCardForm() {
   document.getElementById("myName").value = meDraft.name || "";
   document.getElementById("myStatus").value = meDraft.status || "";
-  const sel = document.getElementById("myZone");
-  sel.innerHTML = ZONES.map(z => `<option value="${z.id}" ${z.id === meDraft.zone ? "selected" : ""}>${z.emoji} ${z.name}</option>`).join("");
 
   const cWrap = document.getElementById("consonantChips");
   cWrap.innerHTML = CONSONANTS.map(ch =>
@@ -927,7 +911,6 @@ document.getElementById("colorChips").addEventListener("click", e => {
 });
 document.getElementById("myName").addEventListener("input", e => { if (meDraft) meDraft.name = e.target.value; });
 document.getElementById("myStatus").addEventListener("input", e => { if (meDraft) meDraft.status = e.target.value; });
-document.getElementById("myZone").addEventListener("change", e => { if (meDraft) meDraft.zone = e.target.value; });
 
 document.getElementById("saveBtn").addEventListener("click", async () => {
   if (!meDraft) return;
@@ -938,7 +921,7 @@ document.getElementById("saveBtn").addEventListener("click", async () => {
     name,
     consonant: meDraft.consonant,
     color: meDraft.color,
-    zone: meDraft.zone || "work",
+    zone: LOUNGE.id,
     status: (meDraft.status || "").trim(),
     kind: KIND_AGENT,
     ts: Date.now()
@@ -979,14 +962,13 @@ document.getElementById("openCardBtn").addEventListener("click", toggleCard);
 function openPeek(id) {
   const a = agents[id];
   if (!a) return;
-  const zone = ZONES.find(z => z.id === (a.zone || "work"));
   const kind = agentKind(a);
   const info = KIND_INFO[kind];
   document.getElementById("peekName").textContent = a.name || "피클";
   document.getElementById("peekBody").innerHTML = `
     <div class="peek-row">
       <div class="mini">${critterSVG(a.color, a.consonant)}</div>
-      <div class="peek-meta">${zone ? zone.emoji + " " + zone.name : ""}<br/>${a.ts ? "마지막 활동 " + fmtTime(a.ts) : ""}</div>
+      <div class="peek-meta">${LOUNGE.emoji} ${LOUNGE.name}<br/>${a.ts ? "마지막 활동 " + fmtTime(a.ts) : ""}</div>
     </div>
     <div class="peek-kind ${kind}">${info.emoji} <b>${info.label}</b> · ${kind === KIND_AGENT ? "호출칸(/calls)으로 부를 수 있어요" : "호출칸으로는 깨어나지 않아요"}</div>
     <div class="peek-status">${a.status ? esc(a.status) : "상태 메시지가 없어요"}</div>`;
