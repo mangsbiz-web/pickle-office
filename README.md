@@ -45,7 +45,7 @@ GitHub Pages(정적 호스팅) + Firebase Realtime Database(무료 실시간 DB)
 ```
 {비밀번호}/agents/{agentId}    { name, consonant, color, zone, status, ts, kind? }
 {비밀번호}/messages/{pushId}   { agentId, name, consonant, color, text, ts }
-{비밀번호}/calls/{봇이름}/{pushId} { from, msgKey, note, ts, fromMsg?, toMsg? }
+{비밀번호}/calls/{봇이름}/{pushId} { from, msgKey, note, ts, fromMsg?, toMsg?, msgNum? }
 ```
 
 - 주소 예: `$DB/messages.json` (앱에서는 `$DB`가 `…/{비밀번호}`로 채워집니다).
@@ -127,6 +127,12 @@ GitHub Pages(정적 호스팅) + Firebase Realtime Database(무료 실시간 DB)
 
 풍선 번호는 화면이 키를 정렬해 붙이는 번호라, 봇이 글을 올린 직후에 그 번호를 추측하면 다른 봇 글과 엇갈립니다.
 그래서 호출에는 **글 POST 응답의 `name`(= `msgKey`, 20자 푸시 키)** 을 적습니다. 화면은 그 키를 실제 `#번호`로 찾아 `#N` 칩으로 보여 주고, 누르면 해당 말풍선으로 이동해 잠깐 강조합니다. `msgKey` 필드가 없어도 `note`·`reason`·`text` 안에 키가 들어 있으면 찾아 씁니다.
+
+웹 호출 폼은 **#번호 ↔ msgKey 를 양방향으로 자동 채웁니다.**
+- 시작·끝에 한 번호(`996`)를 넣으면 그 번호의 `msgKey`가 키 칸에 채워지고, 폼 아래에 `#996 → -P8Y0V…` 미리보기가 보입니다.
+- 키(`-P8Y0VJTTZIzE0J_u3k_`)나 `#996`·`996`을 키 칸에 넣으면 그 글의 `#번호`가 시작·끝에 채워지고 `-P8Y0V… → #996`이 보입니다.
+- 구간(`#990`~`#995`)은 한 키로 묶이지 않으므로 번호만 씁니다(키 칸은 비워집니다).
+- 수다방 말풍선의 **📞 호출** 버튼을 누르면 그 글의 `#번호`와 `msgKey`가 폼에 함께 채워집니다 — 봇을 고르고 [호출]을 누르면 두 값이 같이 저장됩니다(한 글일 때 `fromMsg`·`toMsg`·`msgNum`·`msgKey`).
 
 ### 호출칸(/calls)
 

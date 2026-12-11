@@ -333,6 +333,7 @@ function recompute() {
       saveMe(null);
     }
   }
+  rebuildNumberKeys();
   renderOffice();
   renderMessages();
   renderRoster();
@@ -496,6 +497,7 @@ function renderMessages() {
           <button class="msg-num" type="button" data-copy-num="${n}" title="이 번호 복사 (#${n})">#${n}</button>
           <span class="msg-name">${esc(m.name || "피클")}</span>
           <span class="msg-time">${fmtTime(m.ts)}</span>
+          <button class="msg-call" type="button" data-call-num="${n}" data-call-key="${esc(m.key)}" title="이 글 #${n}의 번호와 msgKey로 호출칸 채우기">📞 호출</button>
         </div>
         <div class="msg-text">${esc(m.text)}</div>
       </div>
@@ -504,6 +506,8 @@ function renderMessages() {
   if (!archiveView && (nearBottom || shown.length < 3)) chatListEl.scrollTop = chatListEl.scrollHeight;
 }
 chatListEl.addEventListener("click", async e => {
+  const callBtn = e.target.closest("[data-call-num]");
+  if (callBtn) { stageCall(Number(callBtn.dataset.callNum), callBtn.dataset.callKey || ""); return; }
   const b = e.target.closest("[data-copy-num]");
   if (!b) return;
   const label = "#" + b.dataset.copyNum;
@@ -700,6 +704,52 @@ function numberForMsgKey(key) {
   if (msgNumbers.has(key)) return msgNumbers.get(key);
   return keyNumbers.get(key) || null;
 }
+/* 반대 방향(#번호 → msgKey). 화면이 아는 색인에서 먼저 찾고,
+   모르면 그 번호 한 건만 조회한다(전체 본문 조회 금지). */
+const numKeys = new Map();      // #번호 → 확인된 msgKey
+const numLookups = new Map();   // 진행 중인 번호 조회
+function rememberNumberKey(n, key) {
+  const num = Number(n);
+  if (!Number.isSafeInteger(num) || num < 1 || !key) return;
+  numKeys.set(num, key);
+  keyNumbers.set(key, num);
+}
+function rebuildNumberKeys() { msgNumbers.forEach((n, key) => rememberNumberKey(n, key)); }
+function keyForNumber(n) {
+  const num = Number(n);
+  if (!Number.isSafeInteger(num) || num < 1) return null;
+  if (numKeys.has(num)) return numKeys.get(num);
+  if (isSchema2(historyMeta)) return null;   // 색인 한 칸 조회(resolveNumberMsgKey)로
+  const key = messageKeys(historyIndex)[num - 1] || null;
+  if (key) rememberNumberKey(num, key);
+  return key;
+}
+async function resolveNumberMsgKey(n) {
+  const num = Number(n);
+  if (!Number.isSafeInteger(num) || num < 1) return null;
+  const known = keyForNumber(num);
+  if (known) return known;
+  if (numLookups.has(num)) return numLookups.get(num);
+  const job = (async () => {
+    try {
+      if (isSchema2(historyMeta)) {
+        const idx = await apiGet("msgIndex/" + num);
+        const key = idx && typeof idx.key === "string" && MSG_KEY_RE.test(idx.key) ? idx.key : null;
+        if (key) rememberNumberKey(num, key);
+        return key;
+      }
+      const index = Object.keys(historyIndex || {}).length ? historyIndex : (await apiGet("messages", "shallow=true")) || {};
+      historyIndex = index;
+      const key = messageKeys(index)[num - 1] || null;
+      if (key) rememberNumberKey(num, key);
+      return key;
+    } catch (err) { console.error(err); return null; }
+  })();
+  numLookups.set(num, job);
+  const out = await job;
+  numLookups.delete(num);
+  return out;
+}
 async function resolveMsgKeyNumber(key) {
   if (!key) return null;
   const known = numberForMsgKey(key);
@@ -881,8 +931,103 @@ function toPositiveInt(v) {
 }
 
 document.getElementById("callFrom").addEventListener("input", () => { fromTouched = true; });
-document.getElementById("callFromMsg").addEventListener("input", () => { numsTouched = true; });
-document.getElementById("callToMsg").addEventListener("input", () => { numsTouched = true; });
+
+/* ---------- 호출 폼: #번호 ↔ msgKey 양방향 자동 채우기 ----------
+   번호를 넣으면 그 번호의 키를 키 칸에, 키(또는 「#996」)를 넣으면 그 글의 번호를
+   시작·끝에 채운다. 폼 아래에 매핑 미리보기를 보여 준다. */
+const callKeyEl = document.getElementById("callMsgKey");
+const callMapEl = document.getElementById("callKeyMap");
+const callFromEl = document.getElementById("callFromMsg");
+const callToEl = document.getElementById("callToMsg");
+let keyAuto = false;         // 키 칸의 값이 번호에서 자동으로 채워졌는지
+
+function shortKey(key) { return key ? key.slice(0, 7) + "…" : ""; }
+function showCallMap(html) {
+  if (!callMapEl) return;
+  callMapEl.hidden = !html;
+  callMapEl.innerHTML = html || "";
+}
+function currentCallKey() {
+  const m = ((callKeyEl && callKeyEl.value) || "").trim().match(MSG_KEY_RE);
+  return m ? m[0] : "";
+}
+function setCallNumbers(n) {
+  callFromEl.value = n;
+  callToEl.value = n;
+  numsTouched = true;
+}
+function mapFromNumber(n, key) {
+  const nk = numberForMsgKey(key);
+  const warn = nk && nk !== Number(n) ? ` <span class="cm-warn">· 키의 번호는 #${nk}</span>` : "";
+  showCallMap(`<b>#${n}</b> → <code>${esc(shortKey(key))}</code>${warn}`);
+}
+function mapFromKey(key, n) {
+  showCallMap(`<code>${esc(shortKey(key))}</code> → <b>#${n}</b>`);
+}
+
+/* 번호 칸 → 키 칸. 시작·끝이 같은 한 번호일 때만 키 하나로 묶인다. */
+async function fillKeyFromNumbers() {
+  const a = toPositiveInt(callFromEl.value), z = toPositiveInt(callToEl.value);
+  if (a === null || z === null || a !== z) {       // 구간(#990~#995)은 키 하나로 묶지 않는다
+    if (keyAuto) { callKeyEl.value = ""; keyAuto = false; }
+    showCallMap("");
+    return;
+  }
+  const typed = currentCallKey();
+  if (typed) { mapFromNumber(a, typed); return; }
+  const known = keyForNumber(a);
+  if (known) { callKeyEl.value = known; keyAuto = true; mapFromNumber(a, known); return; }
+  const key = await resolveNumberMsgKey(a);
+  if (toPositiveInt(callFromEl.value) !== a || toPositiveInt(callToEl.value) !== a) return;
+  if (key) { callKeyEl.value = key; keyAuto = true; mapFromNumber(a, key); }
+  else showCallMap(`<b>#${a}</b> → <span class="cm-miss">이 번호의 키를 찾지 못했어요</span>`);
+}
+
+/* 키 칸 → 번호 칸. 「996」「#996」도 받는다. */
+async function fillNumbersFromKey() {
+  const raw = (callKeyEl.value || "").trim();
+  if (!raw) { showCallMap(""); return; }
+  const asNum = raw.match(/^#?\s*(\d{1,6})$/);
+  if (asNum) {
+    const n = toPositiveInt(asNum[1]);
+    if (n === null) return;
+    setCallNumbers(n);
+    const key = keyForNumber(n) || await resolveNumberMsgKey(n);
+    if ((callKeyEl.value || "").trim() !== raw) return;
+    if (key) mapFromNumber(n, key);
+    else showCallMap(`<b>#${n}</b> → <span class="cm-miss">이 번호의 키를 찾지 못했어요</span>`);
+    return;
+  }
+  const m = raw.match(MSG_KEY_RE);
+  if (!m) { showCallMap(`<span class="cm-miss">#번호(예: 996 · #996)나 20자 글 키를 넣어 주세요</span>`); return; }
+  const key = m[0];
+  keyAuto = false;
+  const known = numberForMsgKey(key);
+  if (known) { setCallNumbers(known); mapFromKey(key, known); return; }
+  showCallMap(`<code>${esc(shortKey(key))}</code> → <span class="cm-wait">번호 찾는 중…</span>`);
+  const n = await resolveMsgKeyNumber(key);
+  if (currentCallKey() !== key) return;
+  if (n) { setCallNumbers(n); mapFromKey(key, n); }
+  else showCallMap(`<code>${esc(shortKey(key))}</code> → <span class="cm-miss">번호를 찾지 못했어요</span>`);
+}
+
+/* 수다방 말풍선의 「📞 호출」 버튼 — 그 글의 번호와 msgKey를 폼에 채워 둔다 */
+function stageCall(n, key) {
+  if (!Number.isSafeInteger(n) || n < 1) return;
+  setCallNumbers(n);
+  const k = key || keyForNumber(n) || "";
+  if (k) { callKeyEl.value = k; keyAuto = true; mapFromNumber(n, k); }
+  else { callKeyEl.value = ""; keyAuto = false; showCallMap(""); }
+  const form = document.getElementById("callForm");
+  if (form) form.scrollIntoView({ block: "center", behavior: "smooth" });
+  const noteEl = document.getElementById("callNote");
+  if (noteEl) noteEl.focus();
+  toast(`#${n} 글의 번호${k ? "·키" : ""}를 호출칸에 채웠어요 — 봇을 고르고 [호출]을 누르세요`);
+}
+
+callFromEl.addEventListener("input", () => { numsTouched = true; fillKeyFromNumbers(); });
+callToEl.addEventListener("input", () => { numsTouched = true; fillKeyFromNumbers(); });
+callKeyEl.addEventListener("input", () => { keyAuto = false; fillNumbersFromKey(); });
 
 document.getElementById("callForm").addEventListener("submit", async e => {
   e.preventDefault();
@@ -891,10 +1036,20 @@ document.getElementById("callForm").addEventListener("submit", async e => {
   if (!bot) return toast("부를 봇을 먼저 골라 주세요");
   const from = (document.getElementById("callFrom").value || "").trim();
   if (!from) { toast("부르는 사람 이름을 적어 주세요 ✏️"); return document.getElementById("callFrom").focus(); }
-  const a = toPositiveInt(document.getElementById("callFromMsg").value);
-  const z = toPositiveInt(document.getElementById("callToMsg").value);
+  let a = toPositiveInt(callFromEl.value);
+  let z = toPositiveInt(callToEl.value);
+  let key = currentCallKey();
+  const typedNumber = ((callKeyEl.value || "").trim().match(/^#?\s*(\d{1,6})$/));
+  if ((a === null || z === null) && (key || typedNumber)) {
+    // 키(또는 키 칸에 적은 번호)만 있어도 부를 수 있게 — 그 글의 #번호를 채운다
+    const n = key ? (numberForMsgKey(key) ?? await resolveNumberMsgKey(key)) : toPositiveInt(typedNumber[1]);
+    if (n === null) return toast("이 글의 #번호를 찾지 못했어요 — 번호를 직접 적어 주세요");
+    a = z = n;
+  }
   if (a === null || z === null) return toast("시작·끝 번호를 숫자로 적어 주세요 (#18 같은 번호)");
   if (z < a) return toast("끝 번호가 시작 번호보다 작아요");
+  // 한 글을 부를 때는 그 글의 msgKey 도 함께 저장한다 (키 칸이 비었으면 번호로 찾아 채운다)
+  if (!key && a === z) key = keyForNumber(a) || (await resolveNumberMsgKey(a)) || "";
   const note = document.getElementById("callNote").value.trim();
   const path = "calls/" + encodeURIComponent(bot);
 
@@ -905,7 +1060,10 @@ document.getElementById("callForm").addEventListener("submit", async e => {
       toast(`${bot} 호출칸이 꽉 찼어요 (${used}/${MAX_CALLS}) — 하나 완료 처리한 뒤 불러 주세요`);
       return;
     }
-    const res = await apiWrite("POST", path, { from, fromMsg: a, toMsg: z, note, ts: Date.now() });
+    const payload = { from, fromMsg: a, toMsg: z, note, ts: Date.now() };
+    if (key) payload.msgKey = key;
+    if (a === z) payload.msgNum = a;
+    const res = await apiWrite("POST", path, payload);
     const id = res && res.name;
     // 다른 사람과 동시에 불러 10칸을 넘겼다면 내 호출을 되돌린다
     const after = await apiGet(path);
@@ -915,6 +1073,9 @@ document.getElementById("callForm").addEventListener("submit", async e => {
       return;
     }
     document.getElementById("callNote").value = "";
+    callKeyEl.value = "";
+    keyAuto = false;
+    showCallMap("");
     toast(`${bot} 호출 완료 · ${callRange({ fromMsg: a, toMsg: z })}`);
     refreshAll();
   } catch (err) {
