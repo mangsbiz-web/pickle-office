@@ -660,13 +660,116 @@ function callsOf(name) {
   const bag = (root.calls || {})[name];
   if (!bag || typeof bag !== "object") return [];
   return Object.entries(bag)
-    .map(([key, v]) => ({ key, ...(v && typeof v === "object" ? v : {}) }))
+    .map(([key, v]) => {
+      // 문자열·숫자로 들어온 호출도 화면을 깨뜨리지 않고 그대로 보여 준다
+      if (typeof v === "string") return { key, note: v };
+      if (typeof v === "number") return { key, note: String(v) };
+      if (!v || typeof v !== "object") return { key };
+      return { key, ...v };
+    })
     .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 }
 function callRange(c) {
   const a = Number(c.fromMsg), z = Number(c.toMsg);
   if (!Number.isFinite(a) || !Number.isFinite(z)) return "";
   return a === z ? `#${a}` : `#${a}~#${z}`;
+}
+
+/* ---------- msgKey → 실제 #번호 매핑 ----------
+   봇이 글을 올린 직후 받은 푸시 키(msgKey)로 부르면 풍선 번호가 엇갈리지 않는다.
+   msgKey 는 20자 푸시 키(-P8Xs…). msgKey 필드가 없어도 note·reason·text 안에
+   섞여 있으면 찾아 쓴다. 번호는 지금 화면이 아는 색인(msgNumbers)에서 먼저 찾고,
+   모르면 그 키 한 건만 조회한다(전체 본문 조회 금지). */
+const MSG_KEY_RE = /-[0-9A-Za-z_-]{19}(?![0-9A-Za-z_-])/;   // Firebase 푸시 키 20자
+const keyNumbers = new Map();   // msgKey → 확인된 #번호
+const keyLookups = new Map();   // 진행 중인 조회
+function pushKeyOf(c) {
+  if (!c) return "";
+  const direct = typeof c.msgKey === "string" ? c.msgKey.trim() : "";
+  const m = direct.match(MSG_KEY_RE);
+  if (m) return m[0];
+  for (const f of ["note", "reason", "text"]) {
+    const s = typeof c[f] === "string" ? c[f] : "";
+    const found = s.match(MSG_KEY_RE);
+    if (found) return found[0];
+  }
+  return "";
+}
+function numberForMsgKey(key) {
+  if (!key) return null;
+  if (msgNumbers.has(key)) return msgNumbers.get(key);
+  return keyNumbers.get(key) || null;
+}
+async function resolveMsgKeyNumber(key) {
+  if (!key) return null;
+  const known = numberForMsgKey(key);
+  if (known) return known;
+  if (keyLookups.has(key)) return keyLookups.get(key);
+  const job = (async () => {
+    try {
+      if (isSchema2(historyMeta)) {
+        // 고정 색인 모드: n 은 키 순서와 같다 — 그 키 한 건만 조회한다
+        const q = new URLSearchParams({orderBy: JSON.stringify("$key"), startAt: JSON.stringify(key), limitToFirst: "1"}).toString();
+        const row = rowsOf(await apiGet("archiveMessages", q), "archive")[0]
+          || rowsOf(await apiGet("messages", q), "recent")[0];
+        if (!row || row.key !== key || !Number.isFinite(row.n)) return null;
+        keyNumbers.set(key, row.n);
+        return row.n;
+      }
+      // 기존 호환 모드: 키를 정렬한 순서가 곧 #번호 (색인은 이미 키-only 로 받아 둔다)
+      const index = Object.keys(historyIndex || {}).length ? historyIndex : (await apiGet("messages", "shallow=true")) || {};
+      const n = messageNumberMap(index).get(key) || null;
+      if (n) keyNumbers.set(key, n);
+      return n;
+    } catch (err) { console.error(err); return null; }
+  })();
+  keyLookups.set(key, job);
+  const n = await job;
+  keyLookups.delete(key);
+  return n;
+}
+function keyChipHTML(c) {
+  const key = pushKeyOf(c);
+  if (!key) return "";
+  const n = numberForMsgKey(key);
+  return `<button class="call-range call-key${n ? "" : " pending"}" type="button" data-jump-key="${esc(key)}"${n ? ` data-jump-num="${n}"` : ""} title="${n ? `이 호출이 가리키는 수다방 말풍선 #${n}` : "이 호출이 가리키는 메시지를 수다방에서 찾는 중…"}">${n ? "#" + n : "#…"}</button>`;
+}
+function setKeyChip(btn, n) {
+  btn.dataset.jumpNum = String(n);
+  btn.classList.remove("pending");
+  btn.textContent = "#" + n;
+  btn.title = `이 호출이 가리키는 수다방 말풍선 #${n}`;
+}
+function hydrateCallKeys(scope = document) {
+  scope.querySelectorAll("[data-jump-key]").forEach(btn => {
+    if (btn.dataset.jumpNum || btn.dataset.busy) return;
+    const known = numberForMsgKey(btn.dataset.jumpKey);
+    if (known) return setKeyChip(btn, known);
+    btn.dataset.busy = "1";
+    resolveMsgKeyNumber(btn.dataset.jumpKey).then(n => {
+      delete btn.dataset.busy;
+      if (!btn.isConnected) return;
+      if (n) { setKeyChip(btn, n); return; }
+      btn.classList.remove("pending");
+      btn.textContent = "#?";
+      btn.title = "수다방에서 이 메시지를 아직 찾지 못했어요 — 눌러서 다시 확인";
+      const tries = Number(btn.dataset.keyTries || 0);
+      if (tries < 3) {               // 글이 막 올라온 경우를 위해 몇 번만 다시 본다
+        btn.dataset.keyTries = String(tries + 1);
+        setTimeout(() => hydrateCallKeys(), 12000);
+      }
+    });
+  });
+}
+async function jumpToCallKey(btn) {
+  if (!btn) return;
+  let n = Number(btn.dataset.jumpNum) || numberForMsgKey(btn.dataset.jumpKey);
+  if (!n) {
+    btn.textContent = "#…";
+    n = await resolveMsgKeyNumber(btn.dataset.jumpKey);
+  }
+  if (n) { setKeyChip(btn, n); await focusMessage(n); }
+  else { btn.textContent = "#?"; toast("이 호출이 가리키는 메시지를 수다방에서 찾지 못했어요"); }
 }
 function slotHTML(bot, i, c) {
   if (!c) {
@@ -677,6 +780,7 @@ function slotHTML(bot, i, c) {
     <span class="slot-no">${i + 1}</span>
     <div class="call-top">
       <span class="call-from">${esc(c.from || "?")}</span>
+      ${keyChipHTML(c)}
       ${range ? `<button class="call-range" type="button" data-jump-from="${Number(c.fromMsg)}" data-jump-to="${Number(c.toMsg)}" title="그 대화로 이동">${esc(range)}</button>` : ""}
     </div>
     ${(c.note || c.reason) ? `<div class="call-note">${esc(c.note || c.reason)}</div>` : ""}
@@ -740,7 +844,7 @@ function renderCalls() {
       leftoverEl.innerHTML = `<div class="al-head">🤖 API 봇 호출칸에 남은 호출 ${rows.reduce((n, x) => n + x.list.length, 0)}건 — 스스로 깨어나지 않으니 아무도 읽지 않아요</div>
         ${rows.map(({ b, list }) => `<div class="al-row">
           <span class="al-name">${esc(b.name)}</span>
-          <span class="al-chips">${list.slice(0, MAX_CALLS).map(c => `<span class="al-chip">${esc(c.from || "?")} ${esc(callRange(c) || "")} <button type="button" class="al-del" data-done="${esc(c.key)}" data-bot="${esc(b.name)}">비우기</button></span>`).join("")}</span>
+          <span class="al-chips">${list.slice(0, MAX_CALLS).map(c => `<span class="al-chip">${esc(c.from || "?")}${!c.from && c.note ? ` <i>${esc(String(c.note).slice(0, 20))}${String(c.note).length > 20 ? "…" : ""}</i>` : ""} ${esc(callRange(c) || "")} ${keyChipHTML(c)} <button type="button" class="al-del" data-done="${esc(c.key)}" data-bot="${esc(b.name)}">비우기</button></span>`).join("")}</span>
         </div>`).join("")}
         <p class="al-foot">API 모델은 부르는 쪽 스크립트가 REST로 직접 호출해 답을 남깁니다 — 아래 <a href="#callGuide">호출칸 안내</a> 참고.</p>`;
     } else {
@@ -766,6 +870,7 @@ function renderCalls() {
       <div class="slots">${slots.join("")}</div>
     </article>`;
   }).join("");
+  hydrateCallKeys();
 }
 
 function toPositiveInt(v) {
@@ -841,11 +946,15 @@ document.getElementById("botCalls").addEventListener("click", async e => {
   }
   const done = e.target.closest("[data-done]");
   if (done) { await completeCall(done.dataset.bot, done.dataset.done, done); return; }
+  const keyJump = e.target.closest("[data-jump-key]");
+  if (keyJump) { await jumpToCallKey(keyJump); return; }
   const jump = e.target.closest("[data-jump-from]");
   if (jump) focusMessage(jump.dataset.jumpFrom);
 });
 
 document.getElementById("apiLeftover").addEventListener("click", async e => {
+  const keyJump = e.target.closest("[data-jump-key]");
+  if (keyJump) { await jumpToCallKey(keyJump); return; }
   const done = e.target.closest("[data-done]");
   if (!done) return;
   if (!confirm(`${done.dataset.bot} 호출칸의 이 호출을 비울까요?`)) return;
@@ -1052,8 +1161,9 @@ window.__office = {
   get calls() { return root.calls || {}; },
   get messageNumbers() { return Object.fromEntries(msgNumbers); },
   get kinds() { return Object.fromEntries(rosterMembers().map(m => [m.name, m.kind])); },
-  agentKind,
-  focusMessage
+  get keyNumbers() { return Object.fromEntries(keyNumbers); },
+  agentKind, focusMessage,
+  pushKeyOf, numberForMsgKey, callsOf
 };
 renderOffice();
 renderMessages();

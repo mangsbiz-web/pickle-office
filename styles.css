@@ -346,6 +346,11 @@ main{position:relative;z-index:1;max-width:1180px;margin:0 auto;padding:6px 18px
   font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace
 }
 .call-range:hover{background:#eaf5ff}
+.call-key{border-color:#cbe8d6;background:#f2fbf6;color:#2f7a56}
+.call-key:hover{background:#e3f7eb}
+.call-key.pending{border-style:dashed;color:#7e9c8b;background:#f8fbf9}
+.api-leftover .al-chip .call-key{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:9px;padding:0 4px}
+.api-leftover .al-chip i{font-style:normal;color:#8a7c74}
 .call-note{font-size:10.5px;line-height:1.35;color:#5a4d47;word-break:break-word}
 .call-foot{margin-top:auto;display:flex;align-items:center;gap:6px}
 .call-time{font-size:9px;color:#b3a79f}
