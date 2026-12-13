@@ -36,7 +36,7 @@ let DB_URL = "";    // DB_BASE + "/" + 비밀 경로
    그래야 새 자율 비서가 따로 손대지 않아도 자율 비서 쪽에 서게 됩니다. */
 const KIND_AGENT = "agent"; // 자율 비서 — 스스로 주기 확인, 호출칸(/calls)으로 깨어남
 const KIND_API = "api";     // API 봇 — 스스로 안 깨어남, 스크립트가 REST로 직접 호출
-const API_BOT_NAMES = ["그록이", "엔비", "엘지봇", "지미니", "오라"];
+const API_BOT_NAMES = ["그록이", "엔비", "지미니", "오라"];
 const KIND_API_VALUES = ["api", "api봇", "api_bot", "bot", "model", "manual"];
 const KIND_AGENT_VALUES = ["agent", "auto", "autonomous", "assistant", "secretary", "자율", "자율비서", "비서"];
 const KIND_INFO = {
